@@ -78,6 +78,7 @@ public class PawnService extends AccessibilityService {
     private WindowManager.LayoutParams pawnAt, cardAt;
     private boolean cardWanted, arrowWanted;
     private int cardHeight;
+    private boolean tiny; // one line with the move, until the details are asked for
     private Rect board; // where the board was last seen, so the card can stay off it
     private long lastShot;
 
@@ -170,7 +171,7 @@ public class PawnService extends AccessibilityService {
         if (cardWanted) placeCard();
     }
 
-    /** Tap: one answer. Hold: live mode on or off. Drag: move the pawn. */
+    /** Tap: live mode on or off. Hold: one answer. Drag: move the pawn. */
     private final class Drag implements View.OnTouchListener {
         private float dx, dy;
         private int x0, y0;
@@ -178,7 +179,7 @@ public class PawnService extends AccessibilityService {
         private final Runnable hold = () -> {
             held = true;
             pawn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            act("{\"do\":\"live\"}");
+            js("brain.tap()");
         };
 
         @Override public boolean onTouch(View v, MotionEvent e) {
@@ -204,7 +205,7 @@ public class PawnService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     ui.removeCallbacks(hold);
                     if (moved) prefs().edit().putInt("x", pawnAt.x).putInt("y", pawnAt.y).apply();
-                    else if (!held) { v.performClick(); js("brain.tap()"); }
+                    else if (!held) { v.performClick(); act("{\"do\":\"live\"}"); }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     ui.removeCallbacks(hold);
@@ -453,6 +454,14 @@ public class PawnService extends AccessibilityService {
         return t;
     }
 
+    private TextView cross() {
+        TextView x = line("\u00d7", 22, 0xFF555555, false);
+        x.setContentDescription("Close");
+        x.setGravity(Gravity.CENTER);
+        x.setOnClickListener(v -> act("{\"do\":\"close\"}"));
+        return x;
+    }
+
     private void button(LinearLayout row, String label, JSONObject action, boolean dark) {
         TextView b = line(label, 13, dark ? 0xFFFFFFFF : 0xFF222222, false);
         b.setGravity(Gravity.CENTER);
@@ -472,20 +481,38 @@ public class PawnService extends AccessibilityService {
         card.removeAllViews();
         String kind = d.getString("kind");
         if (kind.equals("none") || kind.equals("lost")) board = null;
+        tiny = !d.optString("tiny").isEmpty();
+        card.setPadding(Ui.dp(this, tiny ? 12 : 14), Ui.dp(this, tiny ? 0 : 8), Ui.dp(this, tiny ? 0 : 14), Ui.dp(this, tiny ? 0 : 10));
+        if (tiny) {
+            LinearLayout one = new LinearLayout(this);
+            one.setGravity(Gravity.CENTER_VERTICAL);
+            TextView t = line(d.getString("tiny"), 16, 0xFF111111, true);
+            t.setSingleLine(true);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setMinHeight(Ui.dp(this, 40));
+            t.setOnClickListener(v -> act("{\"do\":\"more\"}"));
+            one.addView(t);
+            one.addView(cross(), new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 40)));
+            card.addView(one);
+            cardWanted = true;
+            card.setVisibility(View.VISIBLE);
+            placeCard();
+            return;
+        }
         boolean watching = d.optBoolean("live");
         String title = "", big = null, body = null, why = null, soft = null;
         LinearLayout row = new LinearLayout(this), more = new LinearLayout(this);
         String turn = d.optString("turn", "w"), other = turn.equals("w") ? "b" : "w";
         switch (kind) {
             case "move":
-                title = "Best move for " + side(turn);
+                title = d.optBoolean("mine", true) || d.optBoolean("both") ? "Best move for " + side(turn) : side(turn) + " to move, their best";
                 big = d.getString("text");
                 body = d.getString("san") + ", " + d.getString("score") + ". " + d.getString("verdict") + ".";
                 why = d.optString("why");
                 if (d.optInt("doubtful") > 0) soft = "Some squares were hard to read. Check the position if this looks wrong.";
-                else if (d.getJSONArray("engines").length() > 1) soft = d.optBoolean("agreed") ? "Both engines agree." : "The engines compared two moves.";
+                else if (!d.optString("note").isEmpty()) soft = d.optString("note");
                 JSONArray o = d.getJSONArray("others");
-                for (int i = 0; i < Math.min(2, o.length()); i++) button(more, o.getJSONObject(i).getString("san") + "  " + o.getJSONObject(i).getString("score"), todo("other").put("move", o.getJSONObject(i)), false);
+                for (int i = 0; i < Math.min(2, o.length()); i++) button(more, o.getJSONObject(i).getString("san") + "  " + o.getJSONObject(i).optString("rank"), todo("other").put("move", o.getJSONObject(i)), false);
                 button(row, watching ? "Stop live" : "Go live", todo("live"), true);
                 if (watching) button(row, d.optBoolean("both") ? "Only my side" : "Both sides", todo("both"), false);
                 else button(row, "I play " + side(other), todo("side"), false);
@@ -527,11 +554,7 @@ public class PawnService extends AccessibilityService {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(line(title, 12, 0xFF555555, false), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView x = line("\u00d7", 22, 0xFF555555, false);
-        x.setContentDescription("Close");
-        x.setGravity(Gravity.CENTER);
-        x.setOnClickListener(v -> act("{\"do\":\"close\"}"));
-        top.addView(x, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 36)));
+        top.addView(cross(), new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 36)));
         card.addView(top);
         if (big != null) card.addView(line(big, 20, 0xFF111111, true));
         if (body != null && !body.isEmpty()) card.addView(line(body, 14, 0xFF333333, false));
@@ -551,6 +574,10 @@ public class PawnService extends AccessibilityService {
     private void placeCard() {
         Point s = screen();
         int gap = Ui.dp(this, 6), w = Math.min(Ui.dp(this, 300), s.x - 2 * gap), d = pawnAt.width;
+        if (tiny) {
+            card.measure(View.MeasureSpec.makeMeasureSpec(s.x - 2 * gap, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            w = card.getMeasuredWidth();
+        }
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int h = cardHeight = card.getMeasuredHeight();
         cardAt.width = w;

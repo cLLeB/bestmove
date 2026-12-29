@@ -39,14 +39,14 @@ const brain = new Brain({
     };
   },
   overlay: (data) => invoke('show_overlay', { data }),
-  card: (data) => invoke('show_card', { data, height: data.height }),
+  card: (data) => invoke('show_card', { data, height: data.height, width: data.width }),
   hide: (name) => invoke('hide_window', { name }),
   mood: (m) => { document.body.className = m; },
   site: (fen) => invoke('open_site', { fen }),
 });
 listen('card-action', ({ payload }) => brain.act(payload));
 
-// Tap or drag.
+// Tap: live mode on or off. Drag: move the pawn.
 let down = null;
 pip.addEventListener('pointerdown', (e) => { if (e.button === 0) down = { x: e.screenX, y: e.screenY }; });
 pip.addEventListener('pointermove', (e) => {
@@ -55,7 +55,7 @@ pip.addEventListener('pointermove', (e) => {
   invoke('hide_window', { name: 'card' });
   getCurrentWindow().startDragging();
 });
-pip.addEventListener('pointerup', () => { if (down) { down = null; brain.tap(); } });
-// Right click: live mode on or off, the same as the button on the card.
-pip.addEventListener('contextmenu', (e) => { e.preventDefault(); brain.act({ do: 'live' }); });
+pip.addEventListener('pointerup', () => { if (down) { down = null; brain.act({ do: 'live' }); } });
+// Right click: a single answer.
+pip.addEventListener('contextmenu', (e) => { e.preventDefault(); brain.tap(); });
 window.brain = brain;

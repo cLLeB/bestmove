@@ -10,20 +10,27 @@ const live = (on) => { const b = btn(on ? 'Stop live' : 'Go live', { do: 'live' 
 
 function draw(d) {
   box.replaceChildren();
+  document.body.classList.toggle('tiny', !!d.tiny);
+  if (d.tiny) {
+    const t = btn(d.tiny, { do: 'more' }, 'Show details'), x = btn('×', { do: 'close' }, 'Close');
+    t.className = 'line'; x.className = 'x'; x.setAttribute('aria-label', 'Close');
+    box.append(t, x);
+    return;
+  }
   const top = el('div', 'top');
   const x = btn('×', { do: 'close' }, 'Close'); x.className = 'x'; x.setAttribute('aria-label', 'Close');
   const acts = el('div', 'acts');
   if (d.kind === 'move') {
-    top.append(el('span', '', `Best move for ${side(d.turn)}`), x);
+    top.append(el('span', '', d.mine || d.both ? `Best move for ${side(d.turn)}` : `${side(d.turn)} to move, their best`), x);
     box.append(top, el('h1', '', d.text), el('p', '', `${d.san}, ${d.score}. ${d.verdict}.`));
     if (d.why) box.append(el('p', '', d.why));
     if (d.others?.length) {
-      const o = el('div', 'others', 'Also good:');
-      for (const m of d.others.slice(0, 2)) o.append(btn(`${m.san} ${m.score}`, { do: 'other', move: m }, m.text));
+      const o = el('div', 'others', 'Others:');
+      for (const m of d.others.slice(0, 2)) o.append(btn(`${m.san} ${m.rank}`, { do: 'other', move: m }, m.text));
       box.append(o);
     }
     if (d.doubtful) box.append(el('p', 'soft', 'Some squares were hard to read. Check it on the site if this looks wrong.'));
-    else if (d.engines.length > 1) box.append(el('p', 'soft', d.agreed ? 'Both engines agree.' : 'The engines compared two moves.'));
+    else if (d.note) box.append(el('p', 'soft', d.note));
     acts.append(live(d.live));
     if (d.live) acts.append(btn(d.both ? 'Only my side' : 'Both sides', { do: 'both' }, 'Whose moves to suggest'));
     else acts.append(btn(`I play ${side(d.turn === 'w' ? 'b' : 'w')}`, { do: 'side' }, 'Show the best move for the other side'));
@@ -56,6 +63,12 @@ function draw(d) {
 }
 listen('card', ({ payload }) => {
   draw(payload);
+  if (payload.tiny) {
+    // Exactly as wide as the move needs.
+    const line = box.firstChild, need = Math.ceil(innerWidth + line.scrollWidth - line.clientWidth);
+    if (need > innerWidth) invoke('fit_card', { width: Math.min(420, need), height: innerHeight });
+    return;
+  }
   const extra = box.scrollHeight - box.clientHeight;
   if (extra > 0) invoke('fit_card', { height: innerHeight + extra });
 });

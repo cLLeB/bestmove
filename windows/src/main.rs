@@ -270,7 +270,7 @@ fn show_overlay(app: AppHandle, data: serde_json::Value) -> Result<(), String> {
 }
 
 /// Puts the card beside the bubble, on whichever side has room.
-fn place_card(app: &AppHandle, height: f64) -> Result<WebviewWindow, String> {
+fn place_card(app: &AppHandle, width: f64, height: f64) -> Result<WebviewWindow, String> {
     let bubble = app.get_webview_window("bubble").ok_or("no bubble")?;
     let card = app.get_webview_window("card").ok_or("no card")?;
     let m = bubble.current_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
@@ -278,7 +278,7 @@ fn place_card(app: &AppHandle, height: f64) -> Result<WebviewWindow, String> {
     let (mp, ms) = (*m.position(), *m.size());
     let bp = bubble.outer_position().map_err(|e| e.to_string())?;
     let b = (BUBBLE * k) as i32;
-    let (cw, ch) = ((CARD.0 * k) as i32, (height.clamp(60.0, 420.0) * k).ceil() as i32);
+    let (cw, ch) = ((width.clamp(80.0, 420.0) * k).ceil() as i32, (height.clamp(40.0, 420.0) * k).ceil() as i32);
     let gap = (4.0 * k) as i32;
     let left_side = bp.x + b / 2 > mp.x + ms.width as i32 / 2;
     let x = if left_side { bp.x - cw - gap } else { bp.x + b + gap };
@@ -289,8 +289,8 @@ fn place_card(app: &AppHandle, height: f64) -> Result<WebviewWindow, String> {
 }
 
 #[tauri::command]
-fn show_card(app: AppHandle, data: serde_json::Value, height: Option<f64>) -> Result<(), String> {
-    let card = place_card(&app, height.unwrap_or(CARD.1))?;
+fn show_card(app: AppHandle, data: serde_json::Value, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
+    let card = place_card(&app, width.unwrap_or(CARD.0), height.unwrap_or(CARD.1))?;
     app.emit_to("card", "card", data).map_err(|e| e.to_string())?;
     show_quietly(&card);
     Ok(())
@@ -298,8 +298,8 @@ fn show_card(app: AppHandle, data: serde_json::Value, height: Option<f64>) -> Re
 
 /// The card asks for more room when its text turns out longer than expected.
 #[tauri::command]
-fn fit_card(app: AppHandle, height: f64) -> Result<(), String> {
-    place_card(&app, height).map(|_| ())
+fn fit_card(app: AppHandle, width: Option<f64>, height: f64) -> Result<(), String> {
+    place_card(&app, width.unwrap_or(CARD.0), height).map(|_| ())
 }
 
 #[tauri::command]

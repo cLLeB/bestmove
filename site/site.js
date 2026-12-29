@@ -152,7 +152,7 @@ async function solve() {
     chips.append(go);
     for (const m of r.others.slice(0, 2)) {
       const b = document.createElement('button');
-      b.textContent = `${m.san} ${m.score}`; b.title = m.text;
+      b.textContent = `${m.san}, ${m.rank}`; b.title = m.text;
       b.onclick = () => { s.show = m; draw(); };
       chips.append(b);
     }
@@ -225,7 +225,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const c = await caches.open('shared'), r = await c.match('picture');
     if (r) { await c.delete('picture'); take(await r.blob()); }
     history.replaceState(null, '', './');
-  });
+  }).catch(() => {}); // only offline use is lost
 }
 window.bestmove = { state: s, take };
 void placement;

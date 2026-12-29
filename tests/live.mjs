@@ -9,7 +9,7 @@ const sheet = fs.readFileSync(new URL('./fixtures/pieces-60px.rgba', import.meta
 
 /* the pretend screen */
 const W = 1000, H = 700, Q = 60;
-const scr = { game: new Chess(), x: 100, y: 90, page: 'chess', slide: null, up: true };
+const scr = { game: new Chess(), x: 100, y: 90, page: 'chess', slide: null, up: true, marks: null };
 function paint() {
   const d = new Uint8ClampedArray(W * H * 4).fill(255);
   for (let i = 0; i < d.length; i += 4) { d[i] = 40; d[i + 1] = 38; d[i + 2] = 36; }
@@ -21,7 +21,8 @@ function paint() {
     }
   };
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-    const col = (r + c) & 1 ? [181, 136, 99] : [240, 217, 181];
+    let col = (r + c) & 1 ? [181, 136, 99] : [240, 217, 181];
+    if (scr.marks?.includes(scr.up ? r * 8 + c : 63 - r * 8 - c)) col = col.map((v, n) => (v + [255, 255, 0][n]) / 2);
     for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const p = ((scr.y + r * Q + j) * W + scr.x + c * Q + i) * 4; d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2]; }
   }
   grid.forEach((v, i) => { if (v && scr.slide?.to !== i) sq(v, scr.x + (i % 8) * Q, scr.y + (i >> 3) * Q); });
@@ -58,6 +59,16 @@ await brain.tap();
 assert.equal(cards.at(-1).kind, 'move'); assert.equal(cards.at(-1).turn, 'w');
 console.log('one tap:', cards.at(-1).text, brain.timing);
 await brain.tap(); console.log('second tap:', brain.timing);
+// Tapping again keeps the answer: moves that are equally good must not take turns.
+{
+  const first = cards.at(-1).san, seen = new Set([first]);
+  for (let i = 0; i < 3; i++) { await brain.tap(); const c = cards.at(-1); seen.add(c.san); assert.ok(c.san === first || c.was, 'a changed answer must say so'); }
+  const t = performance.now(); await brain.tap(); assert.ok(performance.now() - t < 700, 'thought long enough: the answer is known');
+  console.log('tapped 6 times, answers:', [...seen].join(' '), '|', cards.at(-1).note);
+  assert.equal(seen.size, 1);
+  assert.equal(cards.at(-1).tiny, cards.at(-1).text); // one line, just the move
+  await brain.act({ do: 'more' }); assert.equal(cards.at(-1).tiny, undefined); await brain.act({ do: 'close' }); assert.equal(brain.full, false);
+}
 await brain.act({ do: 'live' });
 cards = []; await move('e4'); await until((c) => c.kind === 'wait' && c.played === 'e4', 'my own move seen');
 const times = [];
@@ -90,15 +101,28 @@ await brain.act({ do: 'both' }).catch(() => {}); brain.both = true; cards = [];
 await move('O-O'); await until((c) => c.kind === 'move' && c.turn === 'w' && c.fen.split(' ')[0] === scr.game.fen().split(' ')[0], 'after turning');
 scr.up = true; await wait(1500); assert.equal(brain.last.whiteBottom, true, 'the page turned its board'); assert.equal(brain.last.turn, 'w');
 await brain.act({ do: 'stop' }); assert.equal(brain.live, false);
+// Live mode switched on while the other side is thinking: the marked last move says so.
+scr.game = new Chess(); scr.up = true; scr.game.move('e4'); scr.marks = [idx('e2'), idx('e4')]; brain.both = false; brain.last = brain.earlier = null; brain.known.clear(); cards = [];
+await brain.act({ do: 'live' }); assert.deepEqual(cards.map((c) => c.kind), ['wait']); assert.equal(cards[0].tiny, 'Their turn');
+scr.marks = null; await move('e5'); scr.marks = [idx('e7'), idx('e5')]; await until((c) => c.kind === 'move' && c.turn === 'w' && c.mine, 'their move seen');
+await wait(5600); assert.ok(brain.known.get(brain.last.fen.split(' ').slice(0, 4).join(' ')).ms >= 3000, 'thinks on while it is my turn');
+{ const mid = cards.length; scr.marks = null; await move('Nf3'); await until((c) => c.kind === 'wait', 'my move seen'); await move('Nc6'); const t = await until((c) => c.kind === 'move' && c.fen.split(' ')[0] === scr.game.fen().split(' ')[0], 'next answer'); await wait(600); await move('Bb5'); console.log('live from the other side\'s turn: answer after', t, 'ms, my move seen while still thinking after', await until((c) => c.kind === 'wait' && c.played === 'Bb5', 'my move seen while thinking on'), 'ms'); assert.ok(cards.length > mid); }
+await brain.act({ do: 'live' }); cards = []; await brain.act({ do: 'live' }); assert.ok(cards.length, 'off and on again at once must answer'); await brain.act({ do: 'live' });
+while (brain.busy) await wait(20);
+// The game ends on my move: say so instead of waiting for the other side.
+scr.game = new Chess('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'); scr.marks = null; brain.last = brain.earlier = null; cards = [];
+await brain.act({ do: 'live' }); assert.equal(cards.at(-1).san, 'Ra8#'); await move('Ra8#'); await until((c) => c.kind === 'over' && c.tiny === 'Checkmate', 'checkmate'); await brain.act({ do: 'live' });
+while (brain.busy) await wait(20);
+scr.game = new Chess('r1bqk2r/ppp2ppp/2np1n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R w KQkq - 0 1'); brain.last = brain.earlier = null;
 // Engines closed right before, and killed right in the middle of, a tap.
-cards = []; brain.rest(); await brain.tap(); assert.equal(cards.at(-1).kind, 'move');
-cards = []; const mid = brain.tap(); brain.rest(); await mid; assert.equal(cards.at(-1).kind, 'move');
-const before = engines.length, t0 = performance.now(); engines.slice(-2).forEach((e) => e.kill());
+brain.known.clear(); cards = []; brain.rest(); await brain.tap(); assert.equal(cards.at(-1).kind, 'move');
+brain.known.clear(); cards = []; const mid = brain.tap(); brain.rest(); await mid; assert.equal(cards.at(-1).kind, 'move');
+brain.known.clear(); const before = engines.length, t0 = performance.now(); engines.slice(-2).forEach((e) => e.kill());
 cards = []; await brain.tap(); assert.equal(cards.at(-1).kind, 'move'); assert.equal(engines.length, before + 2);
 console.log('recovered from killed engines in', Math.round(performance.now() - t0), 'ms');
 // An engine that does not run on this device at all: the other one answers alone.
 for (const bad of ['stockfish', 'reckless']) {
-  await brain.rest(); const open = brain.p.open;
+  await brain.rest(); brain.known.clear(); const open = brain.p.open;
   brain.p.open = async (n) => (n === bad ? program(process.execPath, ['-e', 'process.exit(139)']) : open(n));
   cards = []; const t = performance.now(); await brain.tap(); assert.equal(cards.at(-1).kind, 'move'); assert.equal(cards.at(-1).engines.length, 1);
   console.log(`without ${bad}:`, cards.at(-1).engines[0], 'said', cards.at(-1).san, 'in', Math.round(performance.now() - t), 'ms, engines included');

@@ -24,7 +24,7 @@ function after(fen, uci) {
   return g;
 }
 
-async function judge(engine, fen, moves, movetime) {
+async function judge(engine, fen, moves, movetime, signal) {
   if (engine.canRestrict) {
     const r = await engine.search({ fen, movetime, multipv: moves.length, moves });
     const out = {};
@@ -33,6 +33,7 @@ async function judge(engine, fen, moves, movetime) {
   }
   const out = {};
   for (const m of moves) {
+    if (signal?.off) break;
     const g = after(fen, m);
     if (g.isCheckmate()) out[m] = 1;
     else if (g.isDraw() || g.isStalemate()) out[m] = 0.5;
@@ -47,8 +48,15 @@ async function judge(engine, fen, moves, movetime) {
 export const WEIGHTS = [0.65, 0.35];
 export const MARGIN = 0.005; // half a percent of winning chances
 export const TRUST = 0.003;
+export const SWITCH = 0.02; // an answer given before is only changed for this much
 
-export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo = null } = {}) {
+// How another move compares with the chosen one, in words.
+const compare = (gap) => (gap < 0.02 ? 'as good' : gap < 0.06 ? 'slightly worse' : 'worse');
+
+// `keep`: the move given for this position before. Moves that are equally good
+// would otherwise take turns at being "the best".
+// `signal`: once its `off` is true the answer is no longer wanted: returns null.
+export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo = null, keep = null, signal = null } = {}) {
   const g = new Chess(fen, { skipValidation: true });
   const legal = g.moves({ verbose: true });
   if (!legal.length) return { over: g.inCheck() ? 'checkmate' : 'stalemate' };
@@ -58,6 +66,7 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
     fen, movetime: first, multipv: i === 0 ? Math.min(lines, legal.length) : 1, onInfo: i === 0 ? onInfo : null,
   }).catch((err) => { if (i === 0) throw err; return null; })));
 
+  if (signal?.off) return null;
   const main = results[0];
   const votes = results.map((r, i) => (r ? { engine: engines[i].name, move: r.best, depth: r.depth } : null)).filter(Boolean);
   let move = main.best, agreed = true, second = null;
@@ -68,7 +77,7 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
     agreed = false;
     const pair = [main.best, rival.move];
     const views = await Promise.all(engines.map((e, i) => (results[i]
-      ? judge(e, fen, pair, movetime - first).catch(() => null) : null)));
+      ? judge(e, fen, pair, movetime - first, signal).catch(() => null) : null)));
     let a = 0, b = 0, n = 0;
     views.forEach((v, i) => {
       if (!v || v[pair[0]] === undefined || v[pair[1]] === undefined) return;
@@ -82,6 +91,18 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
       second = { move: move === pair[0] ? pair[1] : pair[0], gap: Math.abs(a - b), close: Math.abs(a - b) < 0.02 };
     }
   }
+  if (keep && keep !== move && !settled && legal.some((m) => m.from + m.to + (m.promotion || '') === keep)) {
+    const pair = [keep, move];
+    const views = await Promise.all(engines.map((e, i) => (results[i] ? judge(e, fen, pair, movetime * 0.4, signal).catch(() => null) : null)));
+    let gain = 0, n = 0;
+    views.forEach((v, i) => {
+      if (!v || v[keep] === undefined || v[move] === undefined) return;
+      const w = WEIGHTS[i] ?? 0.2;
+      gain += w * (v[move] - v[keep]); n += w;
+    });
+    if (n > 0 && gain / n < SWITCH) move = keep;
+  }
+  if (signal?.off) return null;
   // Engines treat all winning moves alike and may delay an obvious promotion.
   // Prefer the plain move when the main engine confirms the win is kept.
   let plain = null;
@@ -93,7 +114,7 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
     if (q && chance(q) > 0.88 && chance(q) > chance(top) - 0.08) { move = q.move; plain = q; }
   }
   const known = plain || main.lines.find((l) => l.move === move) || results.flatMap((r) => r?.lines || []).find((l) => l.move === move) || main.lines[0];
-  const others = main.lines.filter((l) => l.move !== move).map((l) => ({ ...describe(fen, l.move), score: scoreOf(l), chance: chance(l) }));
+  const others = main.lines.filter((l) => l.move !== move).map((l) => ({ ...describe(fen, l.move), score: scoreOf(l), chance: chance(l), rank: compare(chance(known) - chance(l)) }));
   return {
     fen, uci: move, ...describe(fen, move), score: scoreOf(known), chance: chance(known), depth: main.depth,
     line: sanLine(fen, known.pv, 8), why: reason(fen, known), verdict: words(known),

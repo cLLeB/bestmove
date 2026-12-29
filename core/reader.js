@@ -126,6 +126,42 @@ function inCheck(place, side) {
   try { return new Chess(`${place} ${side} - - 0 1`, { skipValidation: true }).inCheck(); } catch { return false; }
 }
 
+// Chess pages colour the two squares of the last move. The piece standing on
+// one of them has just moved, so it is the other side's turn.
+// Returns 'w' or 'b' for the side that moved, or null if nothing is certain.
+export function lastMover(img, box, grid, whiteBottom) {
+  const s = box.size / 8, mid = (l) => l.sort((a, b) => a - b)[l.length >> 1];
+  const colour = [];
+  for (let q = 0; q < 64; q++) {
+    const px = [[], [], []];
+    for (const u of [0.07, 0.13, 0.87, 0.93]) for (const v of [0.07, 0.13, 0.87, 0.93]) {
+      const x = Math.round(box.x + ((q & 7) + u) * s), y = Math.round(box.y + ((q >> 3) + v) * s);
+      if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
+      const i = (y * img.width + x) * 4;
+      for (let c = 0; c < 3; c++) px[c].push(img.data[i + c]);
+    }
+    colour.push(px.map((l) => (l.length ? mid(l) : 0)));
+  }
+  const shade = (q) => ((q >> 3) + q) & 1, all = [...Array(64).keys()];
+  const base = [0, 1].map((k) => [0, 1, 2].map((c) => mid(all.filter((q) => shade(q) === k).map((q) => colour[q][c]))));
+  const off = all.map((q) => Math.max(...colour[q].map((v, c) => Math.abs(v - base[shade(q)][c]))));
+  const limit = Math.max(12, 5 * mid([...off])); // above the grain of wooden or marble boards
+  const lit = all.filter((q) => off[q] > limit);
+  if (lit.length < 2 || lit.length > 5) return null;
+  const movers = new Set();
+  for (const from of lit) for (const to of lit) {
+    if (grid[from] || !grid[to]) continue;
+    const white = grid[to] < 7, piece = PIECES[white ? grid[to] : grid[to] - 6];
+    const up = (from >> 3) - (to >> 3), x = Math.abs((from & 7) - (to & 7)), y = Math.abs(up);
+    const ahead = white === whiteBottom ? up : -up, end = (white === whiteBottom ? to >> 3 : 7 - (to >> 3)) === 0;
+    const pawn = (ahead === 1 && x < 2) || (ahead === 2 && !x && (from >> 3 === 6 || from >> 3 === 1));
+    if (piece === 'P' ? pawn
+      : (piece === 'N' ? x * y === 2 : piece === 'K' ? Math.max(x, y) === 1 || (y === 0 && x === 2) : (piece !== 'B' && (!x || !y)) || (piece !== 'R' && x === y))
+        || (end && ahead === 1 && x < 2 && piece !== 'K')) movers.add(white ? 'w' : 'b');
+  }
+  return movers.size === 1 ? [...movers][0] : null;
+}
+
 // More pieces than a game can have means the reading is wrong. Engines refuse
 // such a position, some by ending on the spot.
 export function tooMany(place) {
@@ -193,11 +229,12 @@ export function readBoard(img, box, nets, { turn = null, whiteBottom = null } = 
     up = tilt >= 0;
   }
   const doubtful = sure.map((p, i) => (p < 0.6 ? i : -1)).filter((i) => i >= 0);
+  const moved = lastMover(img, box, grid, up);
   return {
-    box, grid, whiteBottom: up, tilt, sure, doubtful, changed,
+    moved, box, grid, whiteBottom: up, tilt, sure, doubtful, changed,
     // A pattern that is not a chess board gives unsure or impossible squares.
     believable: doubtful.length <= 8 && changed <= 4 && grid.filter(Boolean).length <= 40,
-    ...toFen(grid, up, turn),
+    ...toFen(grid, up, turn || (moved && (moved === 'w' ? 'b' : 'w'))),
   };
 }
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="short_what">Shows your best chess move when you tap the pawn</string>
-  <string name="what">Keeps a small pawn on your screen. When you tap it, or while live mode is on, it takes a picture of the screen, finds the chess board and shows the best move on it. It cannot read text or see what you type, and it has no internet access. Pictures are never saved.</string>
+  <string name="what">Keeps a small pawn on your screen. While it follows a game, or when you ask for a move, it takes a picture of the screen, finds the chess board and shows the best move on it. It cannot read text or see what you type, and it has no internet access. Pictures are never saved.</string>
 </resources>

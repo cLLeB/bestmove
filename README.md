@@ -1,13 +1,13 @@
 # Bestmove
 
-A small floating pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it draws your best move on that board. In live mode it follows the game and updates by itself.
+A small floating pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it draws your best move on that board and follows the game by itself. Tap again to stop.
 
 **[Open the website](https://clleb.github.io/bestmove/)** · [Windows app](https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Windows-Setup.exe) · [Android app](https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Android.apk)
 
 | | Website | Windows app | Android app |
 |---|---|---|---|
-| How | Paste, drop or share a screenshot | Tap the floating pawn | Tap the floating pawn |
-| Live mode | no | right click the pawn, or "Go live" | hold the pawn, or "Go live" |
+| Follow a game | no | tap the pawn | tap the pawn |
+| One answer | paste, drop or share a screenshot | right click the pawn | hold the pawn |
 | Engines | Stockfish 19 (light build) | Stockfish 19 + Reckless 0.9 | Stockfish 19 + Reckless 0.9 |
 | Needs | any current browser | Windows 10 or 11 | Android 11 or newer |
 
@@ -24,7 +24,7 @@ Everything runs on your own device. Screenshots are read in memory and never sav
 1. **Find the board** (`core/finder.js`). Where four squares meet, the shades form a pattern that flips sign from crossing to crossing, 7 by 7 times. Almost nothing else on a screen does that, whatever the colours.
 2. **Read the pieces** (`core/reader.js`, `core/net.js`). A 0.4 MB network names each square. The result is forced to be a possible position, and printed coordinates and piece placement tell which way up the board is.
 3. **Think** (`core/verdict.js`). Both engines search at the same time. If they agree, that is the answer. If not, each judges both moves as winning chances. Stockfish's move is only replaced when Stockfish itself, looking again, finds the other move about as good and the average of both is better.
-4. **Follow the game** (`core/track.js`). In live mode a tiny thumbnail of the board is compared a few times a second. Only when something moved is the board read again, and the move that was played tells whose turn it is.
+4. **Follow the game** (`core/track.js`). In live mode a tiny thumbnail of the board is compared a few times a second. Only when something moved is the board read again, and the move that was played, or the marked squares of the last move, tell whose turn it is. While it is your turn the engines go on thinking for a few seconds, and only a clearly better move replaces the first answer.
 
 ## Build
 

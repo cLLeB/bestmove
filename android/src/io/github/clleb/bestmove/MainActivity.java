@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
         pawn.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         col.addView(pawn, new LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 150)));
         col.addView(text("Bestmove", 28, true));
-        col.addView(text("A little pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it shows your best move on that board.", 16, false));
+        col.addView(text("A little pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it follows the game and shows your best move on that board.", 16, false));
         hint = text("", 15, false);
         col.addView(hint);
         main = new Button(this);
@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
             main.setText("Open Accessibility settings");
             blocked.setVisibility(Build.VERSION.SDK_INT >= 33 ? View.VISIBLE : View.GONE);
         } else {
-            hint.setText(s.shown() ? "The pawn is on your screen. Tap it for one answer. Hold it for live mode, where it follows the game by itself." : "The pawn is put away.");
+            hint.setText(s.shown() ? "The pawn is on your screen. Tap it to follow a game, tap it again to stop. Hold it for a single answer." : "The pawn is put away.");
             main.setText(s.shown() ? "Put the pawn away" : "Bring the pawn back");
             blocked.setVisibility(View.GONE);
         }

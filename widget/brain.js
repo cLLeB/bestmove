@@ -9,10 +9,46 @@
 import { Engine } from './core/uci.js';
 import { decide } from './core/verdict.js';
 import { toFen, placement } from './core/reader.js';
+import { Chess } from './core/vendor/chess.js';
 import { follow, isStart, changed, underArrow } from './core/track.js';
 
 const IDLE = 5 * 60 * 1000; // engines are closed after this long, to free memory
+const DEEP = 3000; // live mode goes on thinking this long about a position when it is our turn
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function ended(fen) {
+  const g = new Chess(fen, { skipValidation: true });
+  return g.isCheckmate() ? 'checkmate' : g.isStalemate() ? 'stalemate' : null;
+}
+
+const mine = (reading) => (reading.whiteBottom ? 'w' : 'b'); // the player at the bottom of the screen
+
+// All that is needed at a glance.
+function oneLine(d) {
+  const side = (t) => (t === 'w' ? 'White' : 'Black');
+  switch (d.kind) {
+    case 'move': {
+      const move = d.text.replace(/ \(.*\)/, '');
+      return d.mine && !d.both ? move : `${side(d.turn)}: ${move[0].toLowerCase()}${move.slice(1)}`;
+    }
+    case 'wait': return 'Their turn';
+    case 'lost': return 'Looking for a board';
+    case 'none': return 'No chess board found';
+    case 'odd': return 'Could not read this board';
+    case 'over': return d.over === 'checkmate' ? 'Checkmate' : 'Stalemate, a draw';
+    default: return null;
+  }
+}
+
+// One line on how firm the answer is.
+function note(r) {
+  const equal = r.others.filter((m) => m.rank === 'as good').slice(0, 2).map((m) => m.san);
+  const too = equal.length ? ` ${equal.join(' and ')} ${equal.length > 1 ? 'are' : 'is'} just as good.` : '';
+  const s = +r.seconds.toFixed(1);
+  if (r.was) return `Thought longer (${s} s) and found something better than ${r.was}.`;
+  if (s) return `Still ${r.san} after ${s} s of thinking.${too}`;
+  return `${r.engines.length < 2 ? '' : r.agreed ? 'Both engines agree.' : 'The engines compared two moves.'}${too}`.trim();
+}
 
 export class Brain {
   constructor(platform, { think = 500 } = {}) {
@@ -24,7 +60,10 @@ export class Brain {
     this.engines = null;
     this.live = false;
     this.both = false; // live mode: suggest for both sides
+    this.full = false; // the popup is one line with the move until its details are asked for
+    this.shown = null;
     this.timing = {};
+    this.known = new Map(); // positions already answered -> { r, ms, total }
   }
 
   /* ---------- engines ---------- */
@@ -68,24 +107,64 @@ export class Brain {
     return this.closing;
   }
 
-  async #decide(fen) {
-    const go = async () => decide(await this.ready(), fen, { movetime: this.ms });
-    try { return await go(); } catch { this.rest(); return go(); } // an engine that died gets one fresh start
+  // The same position keeps its answer. `deeper` (another tap) thinks twice as
+  // long as before, and only a clearly better move replaces the first one.
+  async #decide(fen, { deeper = false, signal = null } = {}) {
+    const key = fen.split(' ').slice(0, 4).join(' '), old = this.known.get(key);
+    if (old && !signal && (!deeper || old.ms >= 4000)) return { ...old.r, seconds: deeper ? old.total / 1000 : 0, was: null };
+    const ms = signal ? DEEP : old ? Math.min(4000, old.ms * 2) : this.ms;
+    const go = async () => decide(await this.ready(), fen, { movetime: ms, keep: old?.r.uci || null, signal });
+    let r;
+    try { r = await go(); } catch (e) { if (signal) throw e; this.rest(); r = await go(); } // an engine that died gets one fresh start
+    if (!r) return null;
+    const total = (old?.total || 0) + ms;
+    this.known.delete(key);
+    this.known.set(key, { r, ms, total });
+    if (this.known.size > 80) this.known.delete(this.known.keys().next().value);
+    return { ...r, seconds: old ? total / 1000 : 0, was: old && old.r.uci !== r.uci ? old.r.san : null };
+  }
+
+  // While it is our turn in live mode the engines go on thinking. The answer
+  // stays unless something clearly better turns up, and any change on the board
+  // ends it at once.
+  async #dig(reading) {
+    const signal = this.digging = { off: false };
+    const old = this.known.get(reading.fen.split(' ').slice(0, 4).join(' '));
+    if (!old || old.ms >= DEEP || old.r.over) return;
+    try {
+      const r = await this.#decide(reading.fen, { signal });
+      if (!r?.was || signal.off || !this.live || this.busy || this.last !== reading) return;
+      await this.#show(reading, r);
+      this.redrawn = true; // the arrow moved: compare with the screen as it is now
+    } catch { /* the answer already given stands */ }
+  }
+
+  #stopDigging() {
+    if (!this.digging || this.digging.off) return;
+    this.digging.off = true;
+    this.engines?.then((l) => l.forEach((e) => e.stop())).catch(() => {});
+  }
+
+  #card(d) {
+    this.shown = d;
+    const tiny = this.full ? null : oneLine(d);
+    return this.p.card(tiny ? { ...d, tiny, height: 48, width: Math.min(300, 62 + tiny.length * 8) } : d);
   }
 
   async #guard(work, patient = false) {
     for (let i = 0; patient && this.busy && i < 100; i++) await sleep(50);
     if (this.busy) return; // a second tap while thinking changes nothing
     this.busy = true;
+    this.#stopDigging();
     this.p.mood('busy');
     try { await work(); } catch (e) {
       this.p.mood('puzzled');
-      await this.p.card({ kind: 'error', text: String(e?.message || e), height: 128 });
+      await this.#card({ kind: 'error', text: String(e?.message || e), height: 128 });
     } finally { this.busy = false; }
   }
 
   /* ---------- one tap ---------- */
-  tap() {
+  tap({ deeper = true, patient = false } = {}) {
     return this.#guard(async () => {
       const t = performance.now();
       this.ready().catch(() => {}); // warm up while the screen is read
@@ -93,13 +172,13 @@ export class Brain {
       this.timing.read = Math.round(performance.now() - t);
       if (!reading) {
         this.p.mood('puzzled');
-        await this.p.card({ kind: 'none', live: this.live, height: this.live ? 176 : 128 });
+        await this.#card({ kind: 'none', live: this.live, height: this.live ? 176 : 128 });
         return;
       }
       this.#continue(reading);
-      await this.#answer();
+      await this.#answer(deeper);
       this.timing.total = Math.round(performance.now() - t);
-    });
+    }, patient);
   }
 
   // Does this reading follow from the game seen so far? The way up that was
@@ -119,6 +198,12 @@ export class Brain {
 
   #continue(reading, link = this.#link(reading)) {
     if (link) Object.assign(reading, { whiteBottom: link.up, fen: link.fen, turn: link.fen.split(' ')[1], problem: null });
+    reading.byHand = !!link && !link.moves && !!link.prev.byHand;
+    // Same position as before, but now the last move is marked: that is certain, the turn so far may have been a guess.
+    if (link && !link.moves && !reading.byHand && reading.moved === reading.turn && reading.whiteBottom === link.prev.whiteBottom) {
+      const t = toFen(reading.grid, reading.whiteBottom, reading.turn === 'w' ? 'b' : 'w');
+      if (!t.problem && !t.forced) Object.assign(reading, t);
+    }
     if (isStart(placement(reading.grid, reading.whiteBottom))) Object.assign(reading, toFen(reading.grid, reading.whiteBottom, 'w'));
     reading.played = link?.moves || null;
     reading.arrow = null;
@@ -127,36 +212,43 @@ export class Brain {
     this.last = reading;
   }
 
-  async #answer() {
+  async #answer(deeper = false) {
     const reading = this.last;
     if (reading.problem) {
       this.p.mood('puzzled');
       this.p.hide('overlay');
-      await this.p.card({ kind: 'odd', text: reading.problem, fen: reading.fen, live: this.live, height: 150 });
+      await this.#card({ kind: 'odd', text: reading.problem, fen: reading.fen, live: this.live, height: 150 });
       return;
     }
-    const me = reading.whiteBottom ? 'w' : 'b';
+    const me = mine(reading);
+    const over = ended(reading.fen);
+    if (over) {
+      this.p.mood(this.live ? 'live' : 'happy');
+      this.p.hide('overlay');
+      await this.#card({ kind: 'over', over, turn: reading.turn, live: this.live, height: this.live ? 128 : 96 });
+      return;
+    }
     if (this.live && !this.both && reading.turn !== me) {
       this.p.hide('overlay');
       this.p.mood('live');
-      await this.p.card({ kind: 'wait', played: reading.played?.at(-1) || null, live: true, both: false, height: 146 });
+      await this.#card({ kind: 'wait', played: reading.played?.at(-1) || null, live: true, both: false, height: 146 });
       return;
     }
     const t = performance.now();
-    const r = await this.#decide(reading.fen);
+    const r = await this.#decide(reading.fen, { deeper });
     this.timing.think = Math.round(performance.now() - t);
     this.p.mood(this.live ? 'live' : 'happy');
-    if (r.over) {
-      this.p.hide('overlay');
-      await this.p.card({ kind: 'over', over: r.over, turn: reading.turn, live: this.live, height: this.live ? 128 : 96 });
-      return;
-    }
+    await this.#show(reading, r);
+    if (this.live) this.#dig(reading);
+  }
+
+  async #show(reading, r) {
     reading.arrow = [r.from, r.to];
     await this.p.overlay({ box: reading.box, whiteBottom: reading.whiteBottom, from: r.from, to: r.to, stay: this.live });
-    await this.p.card({
+    await this.#card({
       kind: 'move', san: r.san, text: r.text, score: r.score, verdict: r.verdict, why: r.why, agreed: r.agreed,
-      engines: r.engines, line: r.line, others: r.others.map(({ san, text, score, from, to }) => ({ san, text, score, from, to })),
-      turn: reading.turn, doubtful: reading.doubtful.length, fen: reading.fen, live: this.live, both: this.both, height: 236,
+      engines: r.engines, line: r.line, others: r.others.map(({ san, text, rank, from, to }) => ({ san, text, rank, from, to })),
+      seconds: r.seconds, was: r.was, note: note(r), turn: reading.turn, mine: reading.turn === mine(reading), doubtful: reading.doubtful.length, fen: reading.fen, live: this.live, both: this.both, height: 236,
     });
   }
 
@@ -180,6 +272,7 @@ export class Brain {
       await sleep(stale ? 20 : blind ? this.p.pace.poll * 3 : this.p.pace.poll);
       if (!on()) break;
       if (this.busy) { base = null; continue; }
+      if (this.redrawn) { this.redrawn = false; base = null; }
       try {
         if (!base) { blind = !this.last; await remember(this.last); continue; }
         const area = blind ? null : this.last.box;
@@ -196,6 +289,7 @@ export class Brain {
         }
         if (!on() || this.busy) continue;
         this.busy = true;
+        this.#stopDigging();
         try {
           const t = performance.now();
           const before = this.last;
@@ -203,7 +297,7 @@ export class Brain {
           this.timing.read = Math.round(performance.now() - t);
           if (!on()) break;
           if (!reading) {
-            if (!blind) { this.p.hide('overlay'); this.p.mood('live'); await this.p.card({ kind: 'lost', live: true, height: 146 }); }
+            if (!blind) { this.p.hide('overlay'); this.p.mood('live'); await this.#card({ kind: 'lost', live: true, height: 146 }); }
             blind = true;
           } else {
             const moved = !before || String(before.grid) !== String(reading.grid);
@@ -221,7 +315,10 @@ export class Brain {
               this.#continue(reading, link);
               await this.#answer();
             }
-            else await this.p.restore(); // nothing new: put the arrow back
+            else { // nothing new: put the arrow back and think on
+              await this.p.restore();
+              if (this.last.arrow) this.#dig(this.last);
+            }
             blind = false;
             this.timing.total = Math.round(performance.now() - t);
           }
@@ -239,9 +336,9 @@ export class Brain {
   async setLive(on) {
     if (on === this.live) return;
     this.live = on;
-    if (!on) { this.run = null; this.p.hide('overlay'); this.p.hide('card'); this.p.mood(''); return; }
+    if (!on) { this.#stopDigging(); this.run = null; this.p.hide('overlay'); this.p.hide('card'); this.p.mood(''); return; }
     this.p.mood('live');
-    await this.tap();
+    await this.tap({ deeper: false, patient: true });
     if (this.live) this.#watch();
   }
 
@@ -250,7 +347,9 @@ export class Brain {
     const r = this.last;
     if (a.do === 'live') { await this.setLive(!this.live); return; }
     if (a.do === 'stop') { await this.setLive(false); return; }
+    if (a.do === 'more') { this.full = true; if (this.shown) await this.#card(this.shown); return; }
     if (a.do === 'close') {
+      this.full = false;
       this.p.hide('card');
       if (!this.live) { this.p.hide('overlay'); this.p.mood(''); }
       return;
@@ -261,7 +360,7 @@ export class Brain {
     await this.#guard(async () => {
       this.p.hide('overlay');
       if (a.do === 'both') this.both = !this.both;
-      if (a.do === 'side') Object.assign(r, toFen(r.grid, r.whiteBottom, r.turn === 'w' ? 'b' : 'w'));
+      if (a.do === 'side') Object.assign(r, toFen(r.grid, r.whiteBottom, r.turn === 'w' ? 'b' : 'w'), { byHand: true });
       if (a.do === 'turn-board') { r.whiteBottom = !r.whiteBottom; Object.assign(r, toFen(r.grid.slice(), r.whiteBottom)); }
       await this.#answer();
     }, true);
