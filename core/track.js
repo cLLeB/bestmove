@@ -15,11 +15,23 @@ function open(fen) {
   try { return new Chess(fen, { skipValidation: true }); } catch { return null; }
 }
 
+const spread = (place) => place.replace(/\//g, '').replace(/\d/g, (n) => ' '.repeat(+n));
+
+// The squares that differ. Whoever moves leaves a square that then stands empty
+// or holds an enemy piece, so every move played starts on one of these.
+function differing(a, b) {
+  const x = spread(a), y = spread(b), out = [];
+  for (let i = 0; i < 64; i++) if (x[i] !== y[i]) out.push('abcdefgh'[i & 7] + (8 - (i >> 3)));
+  return out;
+}
+
 function step(fen, place, depth) {
+  const off = differing(fen.split(' ')[0], place);
+  if (off.length < 2 || off.length > 4 * depth) return null; // a move changes two squares, castling four
   const g = open(fen);
   if (!g) return null;
   let list;
-  try { list = g.moves({ verbose: true }); } catch { return null; }
+  try { list = off.flatMap((square) => g.moves({ verbose: true, square })); } catch { return null; }
   for (const m of list) if (m.after.split(' ')[0] === place) return { fen: m.after, moves: [m.san] };
   if (depth < 2) return null;
   for (const m of list) {

@@ -184,7 +184,7 @@ export function toFen(grid, whiteBottom, turn = null) {
   const fen = `${place} ${side} ${castling(place)} - 0 1`;
   const v = validateFen(fen);
   let problem = v.ok ? tooMany(place) : v.error;
-  if (!problem && inCheck(place, other) && inCheck(place, side)) problem = 'Both kings are in check';
+  if (!problem && inCheck(place, 'w') && inCheck(place, 'b')) problem = 'Both kings are in check';
   return { fen, turn: side, forced, problem };
 }
 

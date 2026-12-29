@@ -49,6 +49,13 @@ const saved = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* only for this session then */ } },
 };
 
+// A move changes two squares or more. If only one looks different, or only ones
+// that were hard to read, something lies on the board: a finger, a message.
+function covered(before, now) {
+  const off = [...now.grid.keys()].filter((q) => now.grid[q] !== before.grid[q]);
+  return off.length > 0 && !off.some((q) => before.doubtful.includes(q)) && (off.length === 1 || off.every((q) => now.doubtful.includes(q)));
+}
+
 export class Brain {
   constructor(platform, { think = 500 } = {}) {
     this.p = platform;
@@ -60,6 +67,7 @@ export class Brain {
     this.live = false;
     this.both = false; // live mode: suggest for both sides
     this.line = saved.get('line') !== 'off'; // the faint line on the board
+    this.patience = 6000; // ms to wait for a covered square to clear
     this.full = false; // details are asked for
     this.shown = null;
     this.timing = {};
@@ -273,7 +281,7 @@ export class Brain {
   async #watch() {
     const run = (this.run = {});
     const on = () => this.live && this.run === run;
-    let base = null, blind = false, stale = false, doubleChecked = false;
+    let base = null, blind = false, stale = false, doubleChecked = false, held = 0;
     // Remembers how the board looks with our arrow on it. If the screen changed
     // since the photograph that was read, that shows on the squares without
     // arrow, and the board is read once more.
@@ -294,7 +302,8 @@ export class Brain {
         if (!base) { blind = !this.last; await remember(this.last); continue; }
         const area = blind ? null : this.last.box;
         let now = await this.p.peek(area);
-        if (!stale && !this.failed && !changed(base, now)) continue;
+        const due = held && performance.now() - held > this.patience;
+        if (!stale && !this.failed && !due && !changed(base, now)) continue;
         // Wait for the piece to finish sliding. Where looking is slow, just give it a moment.
         if (this.p.pace.direct) await sleep(this.p.pace.settle);
         else for (let i = 0; i < 6; i++) {
@@ -319,18 +328,26 @@ export class Brain {
           } else {
             const moved = !before || String(before.grid) !== String(reading.grid);
             const b = before?.box, shifted = !b || Math.hypot(b.x - reading.box.x, b.y - reading.box.y) > 3 || Math.abs(b.size - reading.box.size) > 3;
+            if (!moved) held = 0;
             if (moved || shifted || blind || this.failed) {
               news = true;
               link = this.#link(reading);
-              if (!link && before) {
+              if (!link && before && !due) {
                 // No legal way here: probably a piece caught in mid-air. Look again before believing it.
                 await sleep(this.p.pace.settle * 2);
                 reading = (await this.p.read(reading.box)) || reading;
                 link = this.#link(reading);
                 if (!on()) break;
               }
-              this.#continue(reading, link);
-              await this.#answer();
+              if (!link && before && !shifted && !blind && !this.failed && covered(before, reading) && performance.now() - (held ||= performance.now()) < this.patience) {
+                news = false; // the last answer still stands
+                await this.p.restore();
+                if (this.last.arrow) this.#dig(this.last);
+              } else {
+                held = 0;
+                this.#continue(reading, link);
+                await this.#answer();
+              }
             }
             else { // nothing new: put the arrow back and think on
               await this.p.restore();

@@ -33,3 +33,9 @@ for (let k = 0; k < 20; k++) {
   }
 }
 console.log(`ok, followed ${n} moves, ${((performance.now() - t) / n).toFixed(1)} ms each`);
+// The other king stands in check: it is their turn, and nothing is wrong with that. Two kings in check cannot be.
+{
+  const { toFen, gridFrom } = await import('../core/reader.js');
+  const one = toFen(gridFrom('5k1R/R7/6pp/4p3/8/4p2P/6PK/8'), true); assert.deepEqual([one.turn, one.forced, one.problem], ['b', true, null]);
+  assert.equal(toFen(gridFrom('4k3/4R3/8/8/8/8/4r3/4K3'), true).problem, 'Both kings are in check');
+}

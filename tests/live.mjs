@@ -26,6 +26,7 @@ function paint() {
     for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const p = ((scr.y + r * Q + j) * W + scr.x + c * Q + i) * 4; d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2]; }
   }
   grid.forEach((v, i) => { if (v && scr.slide?.to !== i) sq(v, scr.x + (i % 8) * Q, scr.y + (i >> 3) * Q); });
+  if (scr.cover) sq(scr.cover.v, scr.x + (scr.cover.q % 8) * Q, scr.y + (scr.cover.q >> 3) * Q);
   if (scr.arrow) { const [f, g] = scr.arrow.map(idx); for (const q of [f, g]) { const v = scr.up ? q : 63 - q; for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const p = ((scr.y + (v >> 3) * Q + j) * W + scr.x + (v % 8) * Q + i) * 4; d[p] = 10; d[p + 1] = 132; d[p + 2] = 255; } } }
   if (scr.slide) { const { a, to, k } = scr.slide, l = (m, n) => Math.round(m + (n - m) * k); sq(grid[to], scr.x + l(a % 8, to % 8) * Q, scr.y + l(a >> 3, to >> 3) * Q); }
   return { width: W, height: H, data: d };
@@ -113,6 +114,18 @@ await wait(5600); assert.ok(brain.known.get(brain.last.fen.split(' ').slice(0, 4
 { const mid = cards.length; scr.marks = null; await move('Nf3'); await until((c) => c.kind === 'wait', 'my move seen'); await move('Nc6'); const t = await until((c) => c.kind === 'move' && c.fen.split(' ')[0] === scr.game.fen().split(' ')[0], 'next answer'); await wait(600); await move('Bb5'); console.log('live from the other side\'s turn: answer after', t, 'ms, my move seen while still thinking after', await until((c) => c.kind === 'wait' && c.played === 'Bb5', 'my move seen while thinking on'), 'ms'); assert.ok(cards.length > mid); }
 await brain.act({ do: 'live' }); cards = []; await brain.act({ do: 'live' }); assert.ok(cards.length, 'off and on again at once must answer'); await brain.act({ do: 'live' });
 while (brain.busy) await wait(20);
+// Something lies on one square for a while: the answer stands. Only if it stays is it believed.
+{
+  scr.marks = null; scr.up = true; scr.game = new Chess('6k1/1pqn1r1p/r2p2pB/PR1Pp3/4p3/7P/2PQ1PP1/R5K1 w - - 0 1');
+  brain.last = brain.earlier = null; cards = []; await brain.act({ do: 'live' });
+  const said = scr.label, keep = brain.patience; assert.ok(said); scr.cover = { v: 8, q: 60 }; const reads = log.filter((l) => l === 'read').length; await wait(2500);
+  assert.ok(log.filter((l) => l === 'read').length > reads, 'the covered square was not even looked at');
+  assert.ok(cards.every((c) => c.kind === 'move' && c.fen === cards[0].fen), 'answered for a covered board'); assert.equal(scr.label.slice(0, 2) + scr.label.slice(3), cards.at(-1).from + cards.at(-1).to);
+  scr.cover = null; await wait(800); await move('Rab1'); await until((c) => c.kind === 'wait' && c.played === 'Rab1', 'my move after the cover');
+  await move('Nc5'); await until((c) => c.kind === 'move' && c.fen.split(' ')[0] === scr.game.fen().split(' ')[0], 'their move after the cover');
+  brain.patience = 1500; scr.cover = { v: 8, q: 60 }; await until((c) => c.kind === 'move' && c.fen.split(' ')[0].endsWith('1R2n1K1'), 'a square that stays different'); scr.cover = null; brain.patience = keep;
+  await brain.act({ do: 'live' }); while (brain.busy) await wait(20); console.log('covered square: answer kept, then the game went on');
+}
 // Whatever goes wrong, nothing pops up: live mode keeps trying until it works.
 {
   scr.marks = null; scr.game = new Chess('r1bqk2r/ppp2ppp/2np1n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R w KQkq - 0 1');
