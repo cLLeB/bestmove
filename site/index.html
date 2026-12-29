@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bestmove: see your best chess move</title>
+<meta name="description" content="Paste a screenshot of any chess board and see the best move on it. Or get the floating pawn for Windows and Android that does it on any page.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="icon.svg" width="36" height="36" alt="">Bestmove</a>
+  <a class="get" href="#apps">Get the pawn</a>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>What is my best move?</h1>
+    <p>Give me a screenshot with a chess board on it.</p>
+  </section>
+
+  <section class="tool" aria-label="Position">
+    <div class="left">
+      <div id="board" class="board" role="grid" aria-label="Chess board"></div>
+      <div id="palette" class="palette" hidden></div>
+    </div>
+    <div class="right">
+      <div class="give">
+        <label class="btn dark" id="pick">Choose a screenshot<input id="file" type="file" accept="image/*"></label>
+        <button class="btn" id="paste">Paste</button>
+        <button class="btn" id="example">Try an example</button>
+      </div>
+      <div id="answer" class="answer" role="status" aria-live="polite"><p class="soft">You can also drop a picture anywhere on this page, or press Ctrl+V.</p></div>
+      <div class="acts">
+        <button class="btn" id="side">Black to move</button>
+        <button class="btn" id="turn">Turn board</button>
+        <button class="btn" id="fix" aria-pressed="false">Fix pieces</button>
+        <button class="btn" id="undo" disabled>Undo</button>
+        <button class="btn" id="start">Start position</button>
+      </div>
+      <details><summary>Position as text (FEN)</summary><input id="fen" spellcheck="false" autocomplete="off" aria-label="FEN"></details>
+    </div>
+  </section>
+
+  <section id="apps" class="apps">
+    <h2>The pawn that lives on your screen</h2>
+    <p>A small floating pawn that stays on top of whatever you open. Tap it and it reads the board in front of you and draws the move right there. In live mode it follows the game and updates by itself.</p>
+    <div class="cards">
+      <article>
+        <h3>Windows</h3>
+        <p>Windows 10 and 11, about 120 MB because both engines are inside. Windows may say the app is from an unknown publisher: choose “More info”, then “Run anyway”.</p>
+        <a class="btn dark" id="win" href="https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Windows-Setup.exe">Download for Windows</a>
+      </article>
+      <article>
+        <h3>Android</h3>
+        <p>Android 11 or newer, phones and tablets, about 126 MB. Allow it once in Accessibility settings and it stays on. It has no internet access.</p>
+        <a class="btn dark" id="apk" href="https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Android.apk">Download for Android</a>
+      </article>
+      <article>
+        <h3>iPhone and iPad</h3>
+        <p>Apple does not let any app float over others. Add this page to your Home Screen, take a screenshot, and paste it here.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="small">
+    <h2>Good to know</h2>
+    <p><b>Private.</b> Your pictures are read on your own device and are never uploaded.</p>
+    <p><b>Fair play.</b> Made for learning, puzzles, bots, videos and finished games. Using help in a live game against a person is cheating and gets accounts closed.</p>
+    <p><b>What it reads.</b> Flat boards on a screen or in a book scan. It does not read photos of a real wooden board.</p>
+    <p><b>Built on.</b> The <a href="https://stockfishchess.org">Stockfish 19</a> engine here, joined by <a href="https://github.com/codedeliveryservice/Reckless">Reckless</a> in the apps. The board reader started from <a href="https://github.com/S1M0N38/chess-cv">chess-cv</a>. Pieces by Colin M.L. Burnett. <a href="https://github.com/cLLeB/bestmove">Source code</a>, GPL-3.0.</p>
+  </section>
+</main>
+<div id="drop" hidden>Drop the picture here</div>
+<script type="module" src="site.js"></script>
+</body>
+</html>

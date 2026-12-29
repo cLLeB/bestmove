@@ -1,0 +1,9 @@
+node_modules/
+engines/
+dist/
+android/build/
+android/signing/
+windows/target/
+windows/gen/
+__pycache__/
+*.pt

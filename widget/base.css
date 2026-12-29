@@ -1,0 +1,4 @@
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font: 14px/1.4 "Segoe UI", system-ui, sans-serif; color: #111; user-select: none; -webkit-user-select: none; cursor: default; }
+button { font: inherit; color: inherit; }

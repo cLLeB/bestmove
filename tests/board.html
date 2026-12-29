@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Practice board</title>
+<!-- A page that looks and moves like a chess site, for testing the apps.
+     board.html?moves=e4,e5,Nf3&every=5000&up=w&top=120 ; next() plays the next move. -->
+<style>body{margin:0;background:#312e2b;color:#ddd;font:16px sans-serif}#b{position:relative;margin:0 auto}#b div{position:absolute;width:12.5%;height:12.5%}#b img{position:absolute;width:12.5%;height:12.5%;transition:all .22s}p{padding:0 12px}</style>
+<p id="t">Opponent: Practice bot (1500)</p><div id="b"></div><p>You (1480)</p>
+<script type="module">
+import { Chess } from '../core/vendor/chess.js';
+const q = new URLSearchParams(location.search), g = new Chess(q.get('fen') || undefined), up = (q.get('up') || 'w') === 'w', b = document.getElementById('b');
+const size = Math.min(innerWidth, innerHeight - 260); b.style.width = b.style.height = `${size - size % 8}px`;
+document.getElementById('t').style.paddingTop = `${q.get('top') || 0}px`;
+const at = (s) => { const f = s.charCodeAt(0) - 97, r = +s[1] - 1; return up ? [f, 7 - r] : [7 - f, r]; };
+for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.style.cssText = `left:${(i % 8) * 12.5}%;top:${(i >> 3) * 12.5}%;background:${(i + (i >> 3)) % 2 ? '#769656' : '#eeeed2'}`; b.append(d); }
+let men = {};
+const put = (s, p) => { const i = new Image(); i.src = `../site/pieces/${p.color}${p.type.toUpperCase()}.svg`; const [x, y] = at(s); i.style.left = `${x * 12.5}%`; i.style.top = `${y * 12.5}%`; b.append(i); men[s] = i; };
+for (const row of g.board()) for (const p of row) if (p) put(p.square, p);
+const slide = (a, z) => { men[z]?.remove(); const i = men[a], [x, y] = at(z); delete men[a]; men[z] = i; i.style.left = `${x * 12.5}%`; i.style.top = `${y * 12.5}%`; };
+const list = (q.get('moves') || '').split(',').filter(Boolean);
+window.next = (san = list.shift()) => {
+  if (!san) return null;
+  const m = g.move(san); slide(m.from, m.to);
+  if (m.isEnPassant()) { const s = m.to[0] + m.from[1]; men[s].remove(); delete men[s]; }
+  if (m.isKingsideCastle()) slide(`h${m.to[1]}`, `f${m.to[1]}`);
+  if (m.isQueensideCastle()) slide(`a${m.to[1]}`, `d${m.to[1]}`);
+  if (m.promotion) men[m.to].src = `../site/pieces/${m.color}${m.promotion.toUpperCase()}.svg`;
+  window.shown = { fen: g.fen(), at: Date.now() };
+  return m.san;
+};
+if (q.get('every')) setInterval(() => next(), +q.get('every'));
+</script>

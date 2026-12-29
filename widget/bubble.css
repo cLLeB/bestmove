@@ -1,0 +1,27 @@
+body { display: grid; place-items: center; }
+#pip { width: 76px; height: 76px; border: 0; padding: 0; background: none; cursor: pointer; outline: none; }
+svg { display: block; width: 76px; height: 76px; overflow: visible; }
+.disc { fill: #fff; stroke: #1b1b1b; stroke-width: 2.500; }
+.ring { fill: none; stroke: #1b1b1b; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 22 78; opacity: 0; transform-origin: 38px 38px; }
+.body { fill: #1b1b1b; }
+.eyes ellipse { fill: #fff; transform-origin: center; transform-box: fill-box; animation: blink 5s infinite; }
+.smile { fill: none; stroke: #fff; stroke-width: 1.700; stroke-linecap: round; }
+.oh { fill: #fff; opacity: 0; }
+.pawn { transform-origin: 38px 60px; transition: transform .18s ease; }
+#pip:hover .pawn { transform: translateY(-2px) scale(1.04); }
+#pip:active .pawn { transform: scale(.94, .9); }
+body.busy .ring { opacity: 1; animation: spin 1s linear infinite; }
+body.busy .eyes { animation: look 1.400s ease-in-out infinite; }
+body.busy .eyes ellipse { animation: none; }
+body.happy .pawn { animation: hop .5s ease 2; }
+body.puzzled .smile { opacity: 0; } body.puzzled .oh { opacity: 1; }
+body.puzzled .pawn { animation: shake .4s ease 1; }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes look { 0%, 100% { transform: translateX(-1.500px); } 50% { transform: translateX(1.500px); } }
+@keyframes hop { 0%, 100% { transform: none; } 40% { transform: translateY(-6px) scale(.98, 1.040); } 80% { transform: scale(1.050, .94); } }
+@keyframes shake { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: 0s !important; transition: none !important; } body.busy .ring { stroke-dasharray: none; } }
+/* A second ring says: live, I am watching the screen. */
+.watch { fill: none; stroke: #1b1b1b; stroke-width: 2.500; opacity: 0; }
+body.live .watch { opacity: 1; }

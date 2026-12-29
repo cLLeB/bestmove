@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bestmove",
+  "version": "1.0.0",
+  "identifier": "io.github.clleb.bestmove",
+  "build": { "frontendDist": "../dist/widget", "beforeBundleCommand": { "script": "node scrub.mjs", "cwd": "." } },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "cLLeB",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": { "../engines/win/": "engines/" },
+    "licenseFile": "../LICENSE",
+    "windows": { "nsis": { "installMode": "currentUser" }, "webviewInstallMode": { "type": "downloadBootstrapper" } }
+  }
+}
