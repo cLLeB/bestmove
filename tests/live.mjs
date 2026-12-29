@@ -51,7 +51,7 @@ const brain = new Brain({
     return out;
   },
   restore: async () => { log.push('restore'); if (brain.last?.arrow) scr.arrow = brain.last.arrow; }, open: async (n) => { const e = program(engineFile(n)); engines.push(e); return e; },
-  overlay: async (d) => { scr.arrow = [d.from, d.to]; log.push(`arrow ${d.from}${d.to}`); }, card: async (d) => { cards.push(d); log.push(`card ${d.kind}`); }, hide: (w) => { if (w === 'overlay') scr.arrow = null; }, mood: () => {}, site: () => {},
+  overlay: async (d) => { scr.arrow = [d.from, d.to]; log.push(`arrow ${d.from}${d.to}`); }, card: async (d) => { cards.push(d); log.push(`card ${d.kind}`); }, hide: (w) => { if (w === 'overlay') scr.arrow = null; }, mood: () => {}, site: () => {}, label: (t) => { scr.label = t; },
 });
 const until = async (f, what) => { const t = performance.now(); while (performance.now() - t < 9000) { const c = cards.at(-1); if (c && f(c)) return Math.round(performance.now() - t); await wait(15); } throw new Error(`timeout: ${what}; last card ${JSON.stringify(cards.at(-1))}`); };
 
@@ -66,8 +66,12 @@ await brain.tap(); console.log('second tap:', brain.timing);
   const t = performance.now(); await brain.tap(); assert.ok(performance.now() - t < 700, 'thought long enough: the answer is known');
   console.log('tapped 6 times, answers:', [...seen].join(' '), '|', cards.at(-1).note);
   assert.equal(seen.size, 1);
-  assert.equal(cards.at(-1).tiny, cards.at(-1).text); // one line, just the move
-  await brain.act({ do: 'more' }); assert.equal(cards.at(-1).tiny, undefined); await brain.act({ do: 'close' }); assert.equal(brain.full, false);
+  assert.equal(scr.label, 'e2→e4'); assert.equal(cards.at(-1).quiet, true); // just the move, on the pawn
+  await brain.details(); assert.equal(cards.at(-1).quiet, false); 
+  const lines = () => log.filter((l) => l.startsWith('arrow')).length; // the line can be switched off
+  await brain.act({ do: 'line' }); assert.equal(scr.arrow, null); assert.equal(cards.at(-1).line, false); const drawn = lines(); await brain.tap(); assert.equal(lines(), drawn); assert.equal(scr.label, 'e2→e4');
+  await brain.act({ do: 'line' }); assert.equal(lines(), drawn + 1);
+  await brain.details(); assert.equal(brain.full, false); assert.equal(scr.label, '');
 }
 await brain.act({ do: 'live' });
 cards = []; await move('e4'); await until((c) => c.kind === 'wait' && c.played === 'e4', 'my own move seen');
@@ -103,15 +107,30 @@ scr.up = true; await wait(1500); assert.equal(brain.last.whiteBottom, true, 'the
 await brain.act({ do: 'stop' }); assert.equal(brain.live, false);
 // Live mode switched on while the other side is thinking: the marked last move says so.
 scr.game = new Chess(); scr.up = true; scr.game.move('e4'); scr.marks = [idx('e2'), idx('e4')]; brain.both = false; brain.last = brain.earlier = null; brain.known.clear(); cards = [];
-await brain.act({ do: 'live' }); assert.deepEqual(cards.map((c) => c.kind), ['wait']); assert.equal(cards[0].tiny, 'Their turn');
+await brain.act({ do: 'live' }); assert.deepEqual(cards.map((c) => c.kind), ['wait']); assert.equal(scr.label, '');
 scr.marks = null; await move('e5'); scr.marks = [idx('e7'), idx('e5')]; await until((c) => c.kind === 'move' && c.turn === 'w' && c.mine, 'their move seen');
 await wait(5600); assert.ok(brain.known.get(brain.last.fen.split(' ').slice(0, 4).join(' ')).ms >= 3000, 'thinks on while it is my turn');
 { const mid = cards.length; scr.marks = null; await move('Nf3'); await until((c) => c.kind === 'wait', 'my move seen'); await move('Nc6'); const t = await until((c) => c.kind === 'move' && c.fen.split(' ')[0] === scr.game.fen().split(' ')[0], 'next answer'); await wait(600); await move('Bb5'); console.log('live from the other side\'s turn: answer after', t, 'ms, my move seen while still thinking after', await until((c) => c.kind === 'wait' && c.played === 'Bb5', 'my move seen while thinking on'), 'ms'); assert.ok(cards.length > mid); }
 await brain.act({ do: 'live' }); cards = []; await brain.act({ do: 'live' }); assert.ok(cards.length, 'off and on again at once must answer'); await brain.act({ do: 'live' });
 while (brain.busy) await wait(20);
+// Whatever goes wrong, nothing pops up: live mode keeps trying until it works.
+{
+  scr.marks = null; scr.game = new Chess('r1bqk2r/ppp2ppp/2np1n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R w KQkq - 0 1');
+  const { read, peek, open } = brain.p;
+  for (const [what, breakIt] of [['no picture', () => { brain.p.read = brain.p.peek = async () => { throw new Error('refused'); }; }], ['no engines', () => { brain.p.open = async () => null; }]]) {
+    while (brain.busy) await wait(20);
+    brain.last = brain.earlier = null; brain.known.clear(); await brain.rest(); cards = []; breakIt();
+    await brain.act({ do: 'live' }); await wait(1500);
+    assert.ok(cards.length && cards.every((c) => c.quiet && c.kind !== 'move'), what); assert.equal(brain.live, true);
+    Object.assign(brain.p, { read, peek, open }); const t = await until((c) => c.kind === 'move' && c.quiet, `${what}, then working again`);
+    assert.equal(scr.label, 'g5→f7'); console.log(`${what}: answered by itself ${t} ms after it worked again`);
+    await brain.act({ do: 'live' });
+  }
+  while (brain.busy) await wait(20);
+}
 // The game ends on my move: say so instead of waiting for the other side.
 scr.game = new Chess('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'); scr.marks = null; brain.last = brain.earlier = null; cards = [];
-await brain.act({ do: 'live' }); assert.equal(cards.at(-1).san, 'Ra8#'); await move('Ra8#'); await until((c) => c.kind === 'over' && c.tiny === 'Checkmate', 'checkmate'); await brain.act({ do: 'live' });
+await brain.act({ do: 'live' }); assert.equal(cards.at(-1).san, 'Ra8#'); await move('Ra8#'); await until((c) => c.kind === 'over' && scr.label === 'mate', 'checkmate'); await brain.act({ do: 'live' });
 while (brain.busy) await wait(20);
 scr.game = new Chess('r1bqk2r/ppp2ppp/2np1n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R w KQkq - 0 1'); brain.last = brain.earlier = null;
 // Engines closed right before, and killed right in the middle of, a tap.

@@ -1,9 +1,9 @@
 body { display: grid; place-items: center; }
-#pip { width: 76px; height: 76px; border: 0; padding: 0; background: none; cursor: pointer; outline: none; }
-svg { display: block; width: 76px; height: 76px; overflow: visible; }
-.disc { fill: #fff; stroke: #1b1b1b; stroke-width: 2.500; }
-.ring { fill: none; stroke: #1b1b1b; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 22 78; opacity: 0; transform-origin: 38px 38px; }
-.body { fill: #1b1b1b; }
+#pip { width: 56px; height: 56px; opacity: .5; transition: opacity .2s; border: 0; padding: 0; background: none; cursor: pointer; outline: none; }
+svg { display: block; width: 56px; height: 56px; overflow: visible; }
+.disc { fill: #fff; stroke: #4a4a4a; stroke-width: 2.500; }
+.ring { fill: none; stroke: #4a4a4a; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 22 78; opacity: 0; transform-origin: 38px 38px; }
+.body { fill: #4a4a4a; }
 .eyes ellipse { fill: #fff; transform-origin: center; transform-box: fill-box; animation: blink 5s infinite; }
 .smile { fill: none; stroke: #fff; stroke-width: 1.700; stroke-linecap: round; }
 .oh { fill: #fff; opacity: 0; }
@@ -23,5 +23,11 @@ body.puzzled .pawn { animation: shake .4s ease 1; }
 @keyframes shake { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: 0s !important; transition: none !important; } body.busy .ring { stroke-dasharray: none; } }
 /* A second ring says: live, I am watching the screen. */
-.watch { fill: none; stroke: #1b1b1b; stroke-width: 2.500; opacity: 0; }
+.watch { fill: none; stroke: #4a4a4a; stroke-width: 2.500; opacity: 0; }
 body.live .watch { opacity: 1; }
+/* The move takes the place of the face. */
+#move { font-size: 22px; font-weight: 700; fill: #222; opacity: 0; }
+#pip.says { opacity: .8; }
+#pip.says #move { opacity: 1; }
+#pip.says .pawn, #pip.says .watch { opacity: 0; }
+#pip:hover, #pip:focus-visible { opacity: 1; }

@@ -24,7 +24,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL: u32 = 0x0000_4000;
-const BUBBLE: f64 = 76.0;
+const BUBBLE: f64 = 56.0;
 const CARD: (f64, f64) = (300.0, 236.0);
 
 #[derive(Default)]

@@ -6,6 +6,7 @@
 //   peek(box)   64 x 64 RGB thumbnail of that area as it looks now
 //   open(name)  starts an engine -> transport, or null
 //   overlay(data), card(data), hide(what), mood(name), site(fen)
+//   label(text) writes a move of a few letters on the pawn, '' shows its face
 import { Engine } from './core/uci.js';
 import { decide } from './core/verdict.js';
 import { toFen, placement } from './core/reader.js';
@@ -23,20 +24,12 @@ function ended(fen) {
 
 const mine = (reading) => (reading.whiteBottom ? 'w' : 'b'); // the player at the bottom of the screen
 
-// All that is needed at a glance.
-function oneLine(d) {
-  const side = (t) => (t === 'w' ? 'White' : 'Black');
+// What the pawn itself shows: the move from square to square, nothing else.
+function short(d) {
   switch (d.kind) {
-    case 'move': {
-      const move = d.text.replace(/ \(.*\)/, '');
-      return d.mine && !d.both ? move : `${side(d.turn)}: ${move[0].toLowerCase()}${move.slice(1)}`;
-    }
-    case 'wait': return 'Their turn';
-    case 'lost': return 'Looking for a board';
-    case 'none': return 'No chess board found';
-    case 'odd': return 'Could not read this board';
-    case 'over': return d.over === 'checkmate' ? 'Checkmate' : 'Stalemate, a draw';
-    default: return null;
+    case 'move': return `${d.from}\u2192${d.to}${/=([QRBN])/.exec(d.san)?.[1] || ''}`;
+    case 'over': return d.over === 'checkmate' ? 'mate' : 'draw';
+    default: return ''; // the pawn's face: their turn, no board, or trying again
   }
 }
 
@@ -50,6 +43,12 @@ function note(r) {
   return `${r.engines.length < 2 ? '' : r.agreed ? 'Both engines agree.' : 'The engines compared two moves.'}${too}`.trim();
 }
 
+// Choices that outlast a restart.
+const saved = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* only for this session then */ } },
+};
+
 export class Brain {
   constructor(platform, { think = 500 } = {}) {
     this.p = platform;
@@ -60,7 +59,8 @@ export class Brain {
     this.engines = null;
     this.live = false;
     this.both = false; // live mode: suggest for both sides
-    this.full = false; // the popup is one line with the move until its details are asked for
+    this.line = saved.get('line') !== 'off'; // the faint line on the board
+    this.full = false; // details are asked for
     this.shown = null;
     this.timing = {};
     this.known = new Map(); // positions already answered -> { r, ms, total }
@@ -145,10 +145,26 @@ export class Brain {
     this.engines?.then((l) => l.forEach((e) => e.stop())).catch(() => {});
   }
 
+  // The move goes on the pawn. The card with the details stays away (`quiet`)
+  // unless it was asked for, whatever happens.
   #card(d) {
     this.shown = d;
-    const tiny = this.full ? null : oneLine(d);
-    return this.p.card(tiny ? { ...d, tiny, height: 48, width: Math.min(300, 62 + tiny.length * 8) } : d);
+    this.#label(short(d));
+    return this.p.card({ ...d, line: this.line, quiet: !this.full });
+  }
+
+  #label(text) {
+    clearTimeout(this.fading);
+    this.p.label?.(text);
+    if (text && !this.live) this.fading = setTimeout(() => { if (!this.live && !this.full) { this.p.label?.(''); this.p.mood(''); } }, 20000);
+  }
+
+  // Hold or right click: the details, and once more to put them away.
+  async details() {
+    if (this.full) { await this.act({ do: 'close' }); return; }
+    this.full = true;
+    if (this.live && this.shown) await this.#card(this.shown);
+    else await this.tap();
   }
 
   async #guard(work, patient = false) {
@@ -157,7 +173,8 @@ export class Brain {
     this.busy = true;
     this.#stopDigging();
     this.p.mood('busy');
-    try { await work(); } catch (e) {
+    try { await work(); this.failed = false; } catch (e) {
+      this.failed = true; // live mode tries again by itself
       this.p.mood('puzzled');
       await this.#card({ kind: 'error', text: String(e?.message || e), height: 128 });
     } finally { this.busy = false; }
@@ -244,9 +261,9 @@ export class Brain {
 
   async #show(reading, r) {
     reading.arrow = [r.from, r.to];
-    await this.p.overlay({ box: reading.box, whiteBottom: reading.whiteBottom, from: r.from, to: r.to, stay: this.live });
+    if (this.line) await this.p.overlay({ box: reading.box, whiteBottom: reading.whiteBottom, from: r.from, to: r.to, stay: this.live });
     await this.#card({
-      kind: 'move', san: r.san, text: r.text, score: r.score, verdict: r.verdict, why: r.why, agreed: r.agreed,
+      kind: 'move', from: r.from, to: r.to, san: r.san, text: r.text, score: r.score, verdict: r.verdict, why: r.why, agreed: r.agreed,
       engines: r.engines, line: r.line, others: r.others.map(({ san, text, rank, from, to }) => ({ san, text, rank, from, to })),
       seconds: r.seconds, was: r.was, note: note(r), turn: reading.turn, mine: reading.turn === mine(reading), doubtful: reading.doubtful.length, fen: reading.fen, live: this.live, both: this.both, height: 236,
     });
@@ -263,7 +280,7 @@ export class Brain {
     const remember = async (reading, again) => {
       const r = blind ? null : this.last;
       base = await this.p.peek(r?.box || null);
-      stale = !!reading && !again && changed(reading.thumb, base, 16, r?.arrow && underArrow(...r.arrow, r.whiteBottom));
+      stale = !!reading && !again && changed(reading.thumb, base, 16, this.line && r?.arrow && underArrow(...r.arrow, r.whiteBottom));
       // No board: look once more, in case it came back at that very moment.
       if (blind && !doubleChecked) stale = doubleChecked = true;
       if (!blind) doubleChecked = false;
@@ -277,7 +294,7 @@ export class Brain {
         if (!base) { blind = !this.last; await remember(this.last); continue; }
         const area = blind ? null : this.last.box;
         let now = await this.p.peek(area);
-        if (!stale && !changed(base, now)) continue;
+        if (!stale && !this.failed && !changed(base, now)) continue;
         // Wait for the piece to finish sliding. Where looking is slow, just give it a moment.
         if (this.p.pace.direct) await sleep(this.p.pace.settle);
         else for (let i = 0; i < 6; i++) {
@@ -302,7 +319,7 @@ export class Brain {
           } else {
             const moved = !before || String(before.grid) !== String(reading.grid);
             const b = before?.box, shifted = !b || Math.hypot(b.x - reading.box.x, b.y - reading.box.y) > 3 || Math.abs(b.size - reading.box.size) > 3;
-            if (moved || shifted || blind) {
+            if (moved || shifted || blind || this.failed) {
               news = true;
               link = this.#link(reading);
               if (!link && before) {
@@ -322,12 +339,13 @@ export class Brain {
             blind = false;
             this.timing.total = Math.round(performance.now() - t);
           }
+          this.failed = false;
           await sleep(50); // let our own windows settle
           await remember(reading, stale && !news); // a second look that found nothing new is enough
         } finally { this.busy = false; }
       } catch (e) {
-        this.p.mood('puzzled');
-        await sleep(1500);
+        this.failed = true;
+        await sleep(1000);
         base = null; stale = false;
       }
     }
@@ -336,7 +354,7 @@ export class Brain {
   async setLive(on) {
     if (on === this.live) return;
     this.live = on;
-    if (!on) { this.#stopDigging(); this.run = null; this.p.hide('overlay'); this.p.hide('card'); this.p.mood(''); return; }
+    if (!on) { this.#stopDigging(); this.run = null; this.full = false; this.p.hide('overlay'); this.p.hide('card'); this.#label(''); this.p.mood(''); return; }
     this.p.mood('live');
     await this.tap({ deeper: false, patient: true });
     if (this.live) this.#watch();
@@ -347,16 +365,23 @@ export class Brain {
     const r = this.last;
     if (a.do === 'live') { await this.setLive(!this.live); return; }
     if (a.do === 'stop') { await this.setLive(false); return; }
-    if (a.do === 'more') { this.full = true; if (this.shown) await this.#card(this.shown); return; }
     if (a.do === 'close') {
       this.full = false;
       this.p.hide('card');
-      if (!this.live) { this.p.hide('overlay'); this.p.mood(''); }
+      if (!this.live) { this.p.hide('overlay'); this.#label(''); this.p.mood(''); }
       return;
     }
     if (a.do === 'site') { this.p.site(r?.fen || null); return; }
     if (!r) return;
-    if (a.do === 'other') { this.p.overlay({ box: r.box, whiteBottom: r.whiteBottom, from: a.move.from, to: a.move.to, stay: this.live }); return; }
+    if (a.do === 'line') {
+      this.line = !this.line;
+      saved.set('line', this.line ? 'on' : 'off');
+      if (!this.line) this.p.hide('overlay');
+      else if (r.arrow) this.p.overlay({ box: r.box, whiteBottom: r.whiteBottom, from: r.arrow[0], to: r.arrow[1], stay: this.live });
+      if (this.shown) await this.#card(this.shown);
+      return;
+    }
+    if (a.do === 'other') { this.#label(short({ kind: 'move', ...a.move })); if (this.line) this.p.overlay({ box: r.box, whiteBottom: r.whiteBottom, from: a.move.from, to: a.move.to, stay: this.live }); return; }
     await this.#guard(async () => {
       this.p.hide('overlay');
       if (a.do === 'both') this.both = !this.both;

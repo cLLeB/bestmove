@@ -10,13 +10,6 @@ const live = (on) => { const b = btn(on ? 'Stop live' : 'Go live', { do: 'live' 
 
 function draw(d) {
   box.replaceChildren();
-  document.body.classList.toggle('tiny', !!d.tiny);
-  if (d.tiny) {
-    const t = btn(d.tiny, { do: 'more' }, 'Show details'), x = btn('×', { do: 'close' }, 'Close');
-    t.className = 'line'; x.className = 'x'; x.setAttribute('aria-label', 'Close');
-    box.append(t, x);
-    return;
-  }
   const top = el('div', 'top');
   const x = btn('×', { do: 'close' }, 'Close'); x.className = 'x'; x.setAttribute('aria-label', 'Close');
   const acts = el('div', 'acts');
@@ -34,7 +27,7 @@ function draw(d) {
     acts.append(live(d.live));
     if (d.live) acts.append(btn(d.both ? 'Only my side' : 'Both sides', { do: 'both' }, 'Whose moves to suggest'));
     else acts.append(btn(`I play ${side(d.turn === 'w' ? 'b' : 'w')}`, { do: 'side' }, 'Show the best move for the other side'));
-    acts.append(btn('Turn', { do: 'turn-board' }, 'The board was read upside down'), btn('Explore', { do: 'site' }, 'Open this position on the website'));
+    acts.append(btn(d.line ? 'Line off' : 'Line on', { do: 'line' }, 'The faint line on the board'), btn('Turn', { do: 'turn-board' }, 'The board was read upside down'), btn('Explore', { do: 'site' }, 'Open this position on the website'));
   } else if (d.kind === 'wait') {
     top.append(el('span', '', 'Live'), x);
     box.append(top, el('h1', '', 'Waiting for the other side'));
@@ -63,12 +56,6 @@ function draw(d) {
 }
 listen('card', ({ payload }) => {
   draw(payload);
-  if (payload.tiny) {
-    // Exactly as wide as the move needs.
-    const line = box.firstChild, need = Math.ceil(innerWidth + line.scrollWidth - line.clientWidth);
-    if (need > innerWidth) invoke('fit_card', { width: Math.min(420, need), height: innerHeight });
-    return;
-  }
   const extra = box.scrollHeight - box.clientHeight;
   if (extra > 0) invoke('fit_card', { height: innerHeight + extra });
 });

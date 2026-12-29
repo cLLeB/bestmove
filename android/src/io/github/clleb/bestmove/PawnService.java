@@ -78,7 +78,6 @@ public class PawnService extends AccessibilityService {
     private WindowManager.LayoutParams pawnAt, cardAt;
     private boolean cardWanted, arrowWanted;
     private int cardHeight;
-    private boolean tiny; // one line with the move, until the details are asked for
     private Rect board; // where the board was last seen, so the card can stay off it
     private long lastShot;
 
@@ -139,7 +138,7 @@ public class PawnService extends AccessibilityService {
         wm.addView(card, cardAt);
 
         pawn = new PawnView(this);
-        int d = Ui.dp(this, 64);
+        int d = Ui.dp(this, 48);
         pawnAt = layer(d, d, 0);
         Point s = screen();
         pawnAt.x = Math.max(0, Math.min(s.x - d, prefs().getInt("x", s.x - d - Ui.dp(this, 6))));
@@ -171,7 +170,7 @@ public class PawnService extends AccessibilityService {
         if (cardWanted) placeCard();
     }
 
-    /** Tap: live mode on or off. Hold: one answer. Drag: move the pawn. */
+    /** Tap: live mode on or off. Hold: the details. Drag: move the pawn. */
     private final class Drag implements View.OnTouchListener {
         private float dx, dy;
         private int x0, y0;
@@ -179,7 +178,7 @@ public class PawnService extends AccessibilityService {
         private final Runnable hold = () -> {
             held = true;
             pawn.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            js("brain.tap()");
+            js("brain.details()");
         };
 
         @Override public boolean onTouch(View v, MotionEvent e) {
@@ -226,6 +225,7 @@ public class PawnService extends AccessibilityService {
         brain = new WebView(this);
         brain.getSettings().setJavaScriptEnabled(true);
         brain.getSettings().setAllowFileAccess(false);
+        brain.getSettings().setDomStorageEnabled(true); // remembers the choices made on the card
         brain.addJavascriptInterface(new Bridge(), "phone");
         brain.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return serve(r.getUrl()); }
@@ -284,6 +284,7 @@ public class PawnService extends AccessibilityService {
         @JavascriptInterface public void restore() { ui.post(() -> cover(null, true)); }
         @JavascriptInterface public void card(String d) { ui.post(() -> { if (card != null) try { fill(new JSONObject(d)); } catch (JSONException e) { /* our own data */ } }); }
         @JavascriptInterface public void mood(String m) { ui.post(() -> { if (pawn != null) pawn.mood(m); }); }
+        @JavascriptInterface public void label(String t) { ui.post(() -> { if (pawn != null) pawn.label(t); }); }
         @JavascriptInterface public void hide(String what) {
             ui.post(() -> {
                 if (pawn == null) return;
@@ -481,27 +482,14 @@ public class PawnService extends AccessibilityService {
         card.removeAllViews();
         String kind = d.getString("kind");
         if (kind.equals("none") || kind.equals("lost")) board = null;
-        tiny = !d.optString("tiny").isEmpty();
-        card.setPadding(Ui.dp(this, tiny ? 12 : 14), Ui.dp(this, tiny ? 0 : 8), Ui.dp(this, tiny ? 0 : 14), Ui.dp(this, tiny ? 0 : 10));
-        if (tiny) {
-            LinearLayout one = new LinearLayout(this);
-            one.setGravity(Gravity.CENTER_VERTICAL);
-            TextView t = line(d.getString("tiny"), 16, 0xFF111111, true);
-            t.setSingleLine(true);
-            t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setMinHeight(Ui.dp(this, 40));
-            t.setOnClickListener(v -> act("{\"do\":\"more\"}"));
-            one.addView(t);
-            one.addView(cross(), new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 40)));
-            card.addView(one);
-            cardWanted = true;
-            card.setVisibility(View.VISIBLE);
-            placeCard();
+        if (d.optBoolean("quiet")) { // the pawn says it all
+            cardWanted = false;
+            card.setVisibility(View.GONE);
             return;
         }
         boolean watching = d.optBoolean("live");
         String title = "", big = null, body = null, why = null, soft = null;
-        LinearLayout row = new LinearLayout(this), more = new LinearLayout(this);
+        LinearLayout row = new LinearLayout(this), more = new LinearLayout(this), last = new LinearLayout(this);
         String turn = d.optString("turn", "w"), other = turn.equals("w") ? "b" : "w";
         switch (kind) {
             case "move":
@@ -517,6 +505,7 @@ public class PawnService extends AccessibilityService {
                 if (watching) button(row, d.optBoolean("both") ? "Only my side" : "Both sides", todo("both"), false);
                 else button(row, "I play " + side(other), todo("side"), false);
                 button(row, "Turn", todo("turn-board"), false);
+                button(last, d.optBoolean("line", true) ? "Hide the line on the board" : "Show a line on the board", todo("line"), false);
                 break;
             case "wait":
                 title = "Live";
@@ -560,7 +549,7 @@ public class PawnService extends AccessibilityService {
         if (body != null && !body.isEmpty()) card.addView(line(body, 14, 0xFF333333, false));
         if (why != null && !why.isEmpty()) card.addView(line(why, 14, 0xFF333333, false));
         if (soft != null) card.addView(line(soft, 12, 0xFF666666, false));
-        for (LinearLayout l : new LinearLayout[] {more, row}) if (l.getChildCount() > 0) {
+        for (LinearLayout l : new LinearLayout[] {more, row, last}) if (l.getChildCount() > 0) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
             p.topMargin = Ui.dp(this, 6);
             card.addView(l, p);
@@ -574,10 +563,6 @@ public class PawnService extends AccessibilityService {
     private void placeCard() {
         Point s = screen();
         int gap = Ui.dp(this, 6), w = Math.min(Ui.dp(this, 300), s.x - 2 * gap), d = pawnAt.width;
-        if (tiny) {
-            card.measure(View.MeasureSpec.makeMeasureSpec(s.x - 2 * gap, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            w = card.getMeasuredWidth();
-        }
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int h = cardHeight = card.getMeasuredHeight();
         cardAt.width = w;

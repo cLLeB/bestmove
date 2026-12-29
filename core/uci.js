@@ -89,7 +89,7 @@ export class Engine {
       const timer = setTimeout(() => {
         this.job = null;
         reject(new Error(`${this.name} did not finish`));
-      }, movetime + 8000);
+      }, movetime + 5000);
       this.job = { lines: [], onInfo, done: (r) => { clearTimeout(timer); resolve(r); }, fail: (e) => { clearTimeout(timer); reject(e); } };
       this.io.send(`position fen ${fen}`);
       this.io.send(`go movetime ${Math.round(movetime)}${moves ? ` searchmoves ${moves.join(' ')}` : ''}`);

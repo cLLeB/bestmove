@@ -39,7 +39,17 @@ const brain = new Brain({
     };
   },
   overlay: (data) => invoke('show_overlay', { data }),
-  card: (data) => invoke('show_card', { data, height: data.height, width: data.width }),
+  card: (data) => (data.quiet ? invoke('hide_window', { name: 'card' }) : invoke('show_card', { data, height: data.height })),
+  label(text) {
+    const move = document.getElementById('move');
+    pip.classList.toggle('says', !!text);
+    pip.setAttribute('aria-label', text ? `Best move: ${text}` : 'Show my best move');
+    if (!text) return;
+    move.style.fontSize = '';
+    move.textContent = text;
+    const wide = move.getComputedTextLength();
+    if (wide > 59) move.style.fontSize = `${22 * 59 / wide}px`;
+  },
   hide: (name) => invoke('hide_window', { name }),
   mood: (m) => { document.body.className = m; },
   site: (fen) => invoke('open_site', { fen }),
@@ -56,6 +66,6 @@ pip.addEventListener('pointermove', (e) => {
   getCurrentWindow().startDragging();
 });
 pip.addEventListener('pointerup', () => { if (down) { down = null; brain.act({ do: 'live' }); } });
-// Right click: a single answer.
-pip.addEventListener('contextmenu', (e) => { e.preventDefault(); brain.tap(); });
+// Right click: the details, or a single answer when not following a game.
+pip.addEventListener('contextmenu', (e) => { e.preventDefault(); brain.details(); });
 window.brain = brain;

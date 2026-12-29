@@ -40,6 +40,7 @@ window.brain = new Brain({
   },
   overlay: (d) => phone.overlay(JSON.stringify(d)),
   card: (d) => phone.card(JSON.stringify(d)),
+  label: (t) => phone.label(t),
   hide: (w) => phone.hide(w),
   mood: (m) => phone.mood(m),
   site: (fen) => phone.site(fen || ''),

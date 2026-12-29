@@ -1,13 +1,13 @@
 # Bestmove
 
-A small floating pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it draws your best move on that board and follows the game by itself. Tap again to stop.
+A small floating pawn that stays on your screen. Open any page or app with a chess board, tap the pawn, and it shows your best move on itself, like g5→f7, and follows the game. Tap again to stop.
 
 **[Open the website](https://clleb.github.io/bestmove/)** · [Windows app](https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Windows-Setup.exe) · [Android app](https://github.com/cLLeB/bestmove/releases/latest/download/Bestmove-Android.apk)
 
 | | Website | Windows app | Android app |
 |---|---|---|---|
 | Follow a game | no | tap the pawn | tap the pawn |
-| One answer | paste, drop or share a screenshot | right click the pawn | hold the pawn |
+| Details, or one answer | paste, drop or share a screenshot | right click the pawn | hold the pawn |
 | Engines | Stockfish 19 (light build) | Stockfish 19 + Reckless 0.9 | Stockfish 19 + Reckless 0.9 |
 | Needs | any current browser | Windows 10 or 11 | Android 11 or newer |
 

@@ -28,7 +28,11 @@ const until = async (f, what, ms = 12000) => { const t = performance.now(); let 
 
 const [bubble, card, overlay] = await Promise.all(['bubble', 'card', 'overlay'].map(page));
 await until(() => bubble.ev('return !!window.brain'), 'the pawn');
-await bubble.press("document.getElementById('pip')", 'right'); // right click: a single answer
+// Right click opens the details (or closes them, so close them first).
+const single = async () => { await bubble.ev("if (brain.full) await brain.act({ do: 'close' })"); await bubble.press("document.getElementById('pip')", 'right'); };
+const says = () => bubble.ev("return document.getElementById('pip').classList.contains('says') ? document.getElementById('move').textContent : ''");
+const kind = () => bubble.ev('return brain.shown?.kind');
+await single(); // right click: a single answer
 await until(async () => /Something went wrong/.test(await card.text()), 'a refused photograph must be reported');
 await until(() => bubble.ev('return !brain.busy'), 'free again');
 const sheet = fs.readFileSync(new URL('../fixtures/pieces-60px.rgba', import.meta.url)).toString('base64');
@@ -73,32 +77,31 @@ const last = () => bubble.ev('return brain.last && { fen: brain.last.fen, box: b
 const place = (p) => p.ev('const w = window.__TAURI__.window.getCurrentWindow(), [a, b, v] = await Promise.all([w.outerPosition(), w.outerSize(), w.isVisible()]); return { x: a.x, y: a.y, w: b.width, h: b.height, visible: v }');
 
 /* nothing on screen */
-await bubble.press("document.getElementById('pip')", 'right');
-await until(async () => /No chess board found/.test(await card.text()), 'no board');
+await single();
+await until(async () => /No board found/.test(await card.text()), 'no board');
 await card.shot('card-none'); await bubble.shot('bubble-puzzled');
 
 /* one tap */
 const g = new Chess('r1bqk2r/ppp2ppp/2np1n2/2b1p1N1/2B1P3/3P4/PPP2PPP/RNBQK2R w KQkq - 0 1'); await show(g);
 for (const n of ['first', 'second', 'third']) {
   await bubble.ev("document.body.className = ''; await window.__TAURI__.core.invoke('hide_window', { name: 'card' })"); const t = performance.now();
-  await bubble.press("document.getElementById('pip')", 'right');
+  await single();
   await until(() => bubble.ev("return document.body.className === 'happy' && !brain.busy"), 'answer');
   console.log(`${n} tap: ${Math.round(performance.now() - t)} ms`, JSON.stringify((await last()).timing), await card.text());
 }
-assert.match(await card.text(), /^Knight g5 takes pawn on f7 \| ×$/); // one line, nothing else
-{ const r = await card.ev("const t = document.querySelector('.line'); return { needs: t.scrollWidth, has: t.clientWidth, w: innerWidth, h: innerHeight }"); console.log('small popup:', JSON.stringify(r)); assert.ok(r.needs <= r.has && r.h <= 50 && r.w <= 320, 'the small popup'); await card.shot('card-small'); }
-await card.press("document.querySelector('.line')"); await until(async () => /Best move for White/.test(await card.text()) && /Both engines agree|compared two|Still|just as good/.test(await card.text()), 'details'); await sleep(200);
+assert.match(await card.text(), /Best move for White.*Knight g5 takes pawn on f7.*Line off/); assert.equal(await says(), 'g5→f7');
+{ const w = await bubble.ev("return document.getElementById('move').getComputedTextLength()"); assert.ok(w <= 60, `the move is wider than the pawn: ${w}`); }
 assert.equal((await last()).fen.split(' ')[0], g.fen().split(' ')[0]);
 const pos = { bubble: await place(bubble), card: await place(card), overlay: await place(overlay) };
 console.log(JSON.stringify(pos), 'real capture calls:', JSON.stringify(await bubble.ev('return scr.real.slice(-3)')));
 assert.ok(pos.bubble.visible && pos.card.visible && pos.overlay.visible);
-assert.deepEqual([pos.bubble.w, pos.bubble.h], [76, 76].map((v) => Math.round(v * setup.dpr)), 'the pawn window has the wrong size');
+assert.deepEqual([pos.bubble.w, pos.bubble.h], [56, 56].map((v) => Math.round(v * setup.dpr)), 'the pawn window has the wrong size');
 assert.ok(pos.bubble.x >= 0 && pos.bubble.x + pos.bubble.w <= setup.W, 'the pawn hangs over the edge');
 assert.deepEqual([pos.overlay.w, pos.overlay.h], [setup.W, setup.H]);
 assert.ok(pos.card.x >= 0 && pos.card.x + pos.card.w <= setup.W && (pos.card.x + pos.card.w <= pos.bubble.x || pos.card.x >= pos.bubble.x + pos.bubble.w), 'card must not cover the pawn');
 const drawn = await overlay.ev("const r = document.getElementById('layer').getBBox(); return [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => v * devicePixelRatio)");
-console.log('arrow covers, in screen pixels:', drawn.map(Math.round).join(', '), '(board starts at 200,150 with 60 px squares; g5 is at 560,330 and f7 at 500,210)');
-assert.ok(Math.abs(drawn[0] - 500) < 10 && Math.abs(drawn[1] - 210) < 10 && Math.abs(drawn[2] - 620) < 10 && Math.abs(drawn[3] - 390) < 10, 'arrow is in the wrong place');
+console.log('line covers, in screen pixels:', drawn.map(Math.round).join(', '), '(from g5, middle at 590,360, to f7, middle at 530,240)');
+assert.ok([528, 240, 582, 344].every((v, n) => Math.abs(drawn[n] - v) < 8), 'the line is in the wrong place');
 await Promise.all([bubble.shot('bubble-happy'), card.shot('card-move'), overlay.shot('overlay')]);
 const over = await card.ev("const m = document.getElementById('card'); return { needs: m.scrollHeight, has: innerHeight, wide: m.scrollWidth - innerWidth }");
 console.log('card room:', over); assert.ok(over.needs <= over.has && over.wide <= 0, 'the card text is cut off');
@@ -114,33 +117,34 @@ const seen = await bubble.ev(`
   return { before, hidden, after, moved };`);
 console.log('photograph:', JSON.stringify(seen));
 assert.deepEqual(seen.hidden, { bubble: true, card: true, overlay: true }); assert.equal(seen.after.bubble, true); assert.deepEqual(seen.moved, {}, 'the pawn should not blink when it is not over the board');
-await bubble.press("document.getElementById('pip')", 'right'); await until(async () => (await place(card)).visible && (await place(overlay)).visible, 'card and arrow are back');
+await single(); await until(async () => (await place(card)).visible && (await place(overlay)).visible, 'card and arrow are back');
 
 /* no card may cut off its text or buttons */
 for (const [d, h] of [[{ kind: 'wait', played: 'Nxf7', live: true }, 146], [{ kind: 'lost', live: true }, 146], [{ kind: 'none', live: true }, 176], [{ kind: 'none' }, 128], [{ kind: 'over', over: 'checkmate', turn: 'w', live: true }, 128], [{ kind: 'over', over: 'stalemate', turn: 'w' }, 96], [{ kind: 'odd', text: 'missing black king' }, 150], [{ kind: 'error', text: 'Android would not let me see this screen. Some apps block screenshots.' }, 128],
-  [{ kind: 'move', turn: 'b', text: 'Pawn e2 takes knight on d1, becomes a queen', san: 'exd1=Q+', score: '+12.4', verdict: 'You are losing, this is the toughest reply', why: 'Gives up material for an attack that works.', others: [{ san: 'exd1=R+', rank: 'slightly worse' }, { san: 'exf1=Q+', rank: 'slightly worse' }], engines: ['a', 'b'], agreed: false, note: 'Still exd1=Q+ after 7.5 s of thinking. exd1=R+ and exf1=Q+ are just as good.', live: true, both: true }, 236]]) {
+  [{ kind: 'move', turn: 'b', text: 'Pawn e2 takes knight on d1, becomes a queen', san: 'exd1=Q+', score: '+12.4', verdict: 'You are losing, this is the toughest reply', why: 'Gives up material for an attack that works.', others: [{ san: 'exd1=R+', rank: 'slightly worse' }, { san: 'exf1=Q+', rank: 'slightly worse' }], line: true, engines: ['a', 'b'], agreed: false, note: 'Still exd1=Q+ after 7.5 s of thinking. exd1=R+ and exf1=Q+ are just as good.', live: true, both: true }, 236]]) {
   await bubble.ev(`await window.__TAURI__.core.invoke('show_card', { data: ${JSON.stringify(d)}, height: ${h} })`); await sleep(250);
-  const r = await card.ev("const m = document.getElementById('card'), b = [...m.querySelectorAll('button')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent); return { needs: m.scrollHeight, has: m.clientHeight, b }");
+  const r = await card.ev("const m = document.getElementById('card'), edge = m.getBoundingClientRect(), b = [...m.querySelectorAll('button')].filter((x) => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > edge.right - 8 || x.getBoundingClientRect().bottom > edge.bottom - 4).map((x) => x.textContent); return { needs: m.scrollHeight, has: m.clientHeight, b }");
   if (d.kind === 'move') { const c = await place(card); await card.shot('card-longest'); assert.ok(c.y >= 0 && c.y + c.h <= setup.H); }
   if (r.needs > r.has || r.b.length) { await card.shot(`cut-${d.kind}`); console.log('CUT OFF', d.kind, h, JSON.stringify(r)); process.exitCode = 1; }
 }
 
 /* live */
-await bubble.press("document.getElementById('pip')", 'right'); await until(async () => /Go live/.test(await card.text()) && !(await bubble.ev('return brain.busy')), 'a real card again');
+await single(); await until(async () => /Go live/.test(await card.text()) && !(await bubble.ev('return brain.busy')), 'a real card again');
 await card.press("document.querySelector('.x')"); await until(async () => !(await place(card)).visible, 'closed');
 const button = (t) => `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('${t}'))`;
 await bubble.press("document.getElementById('pip')"); // tap: live
 await until(() => bubble.ev("return document.body.className === 'live' && !brain.busy"), 'live');
-await until(async () => /^Knight g5 takes pawn on f7 \| ×$/.test(await card.text()), 'the small popup in live mode'); await bubble.shot('bubble-live'); await card.shot('card-live');
+await until(async () => (await says()) === 'g5→f7', 'the move on the pawn'); assert.equal((await place(card)).visible, false, 'nothing may pop out of the pawn'); await bubble.shot('bubble-live');
 const times = [];
 for (const [mine, reply] of [['Nxf7', 'Qe7'], ['Nxh8', 'Ng4'], ['Rf1', 'Qf6']]) {
-  g.move(mine); await show(g); await until(async () => /^Their turn/.test(await card.text()), `waiting after ${mine}`); if (mine === 'Nxf7') await card.shot('card-wait');
+  g.move(mine); await show(g); await until(async () => (await kind()) === 'wait' && (await says()) === '', `waiting after ${mine}`); if (mine === 'Nxf7') await bubble.shot('bubble-wait');
   g.move(reply); await show(g);
-  times.push(await until(async () => !/^(Their turn|Looking)/.test(await card.text()) && (await last()).fen.split(' ')[0] === g.fen().split(' ')[0], `answer to ${reply}`));
+  times.push(await until(async () => (await kind()) === 'move' && (await says()) && (await last()).fen.split(' ')[0] === g.fen().split(' ')[0], `answer to ${reply}`));
 }
 console.log('live, from the move on screen to the new answer, ms:', times.join(', '));
-await bubble.ev('scr.grid = null'); await until(async () => /Looking for a board/.test(await card.text()), 'board gone'); await card.shot('card-lost');
-await show(g); await until(async () => / to | takes |Castle/.test(await card.text()), 'board back');
+await bubble.ev('scr.grid = null'); await until(async () => (await kind()) === 'lost', 'board gone');
+await show(g); await until(async () => (await kind()) === 'move' && !!(await says()), 'board back'); assert.equal((await place(card)).visible, false);
+await bubble.ev("await brain.act({ do: 'line' })"); await until(async () => !(await place(overlay)).visible, 'the line switched off'); assert.equal(await bubble.ev("return localStorage.getItem('line')"), 'off'); await bubble.ev("await brain.act({ do: 'line' })"); await until(async () => (await place(overlay)).visible, 'the line switched on');
 await bubble.press("document.getElementById('pip')"); // tap again: off
 await until(async () => !(await place(card)).visible && !(await place(overlay)).visible, 'live off');
 assert.equal(await bubble.ev('return brain.live'), false);

@@ -5,7 +5,7 @@ body { padding: 6px; }
 h1 { font-size: 19px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
 p { font-size: 13px; color: #333; }
 .soft { color: #666; font-size: 12px; }
-.acts { margin-top: auto; display: flex; gap: 6px; }
+.acts { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .acts button { flex: 1; border: 1.500px solid #cfcfcf; background: #fff; border-radius: 9px; padding: 5px 4px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .acts button:hover, .x:hover { background: #f0f0f0; }
 .others { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #666; }
@@ -13,6 +13,3 @@ p { font-size: 13px; color: #333; }
 .others button:hover { background: #dedede; }
 .acts .dark { background: #1b1b1b; color: #fff; border-color: #1b1b1b; }
 .acts .dark:hover { background: #3a3a3a; }
-.tiny #card { flex-direction: row; align-items: center; gap: 2px; padding: 0 5px 0 0; border-radius: 12px; }
-.line { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 4px 0 12px; text-align: left; font-size: 15px; font-weight: 700; color: #1b1b1b; white-space: nowrap; cursor: pointer; }
-.tiny .x { margin: 0; }

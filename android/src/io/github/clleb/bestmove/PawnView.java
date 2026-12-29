@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -12,7 +13,7 @@ import android.view.View;
 final class PawnView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path body = new Path(), smile = new Path();
-    private String mood = "";
+    private String mood = "", label = "";
     private long since;
 
     PawnView(Context c) {
@@ -28,6 +29,7 @@ final class PawnView extends View {
         body.close();
         smile.moveTo(35, 31.2f);
         smile.quadTo(38, 33.8f, 41, 31.2f);
+        setAlpha(.5f);
         setContentDescription("Show my best move");
         blink.run();
     }
@@ -39,14 +41,23 @@ final class PawnView extends View {
         }
     };
 
+    /** A move of a few letters takes the place of the face. */
+    void label(String t) {
+        label = t;
+        setAlpha(t.isEmpty() ? .5f : .8f); // faded, a little clearer while there is something to read
+        setContentDescription(t.isEmpty() ? "Show my best move" : "Best move: " + t);
+        invalidate();
+    }
+
     void mood(String m) { mood = m; since = SystemClock.uptimeMillis(); invalidate(); }
 
     @Override protected void onDraw(Canvas c) {
         float t = (SystemClock.uptimeMillis() - since) / 1000f, k = getWidth() / 76f;
         c.scale(k, k);
+        boolean says = !label.isEmpty();
         fill.setColor(0xFFFFFFFF);
         c.drawCircle(38, 38, 33, fill);
-        line.setColor(0xFF1B1B1B);
+        line.setColor(0xFF4A4A4A);
         line.setStrokeWidth(2.5f);
         c.drawCircle(38, 38, 33, line);
         boolean busy = mood.equals("busy"), moving = busy;
@@ -54,9 +65,19 @@ final class PawnView extends View {
             line.setStrokeWidth(5);
             c.drawArc(new RectF(5, 5, 71, 71), t * 360 % 360, 80, false, line);
         }
-        if (mood.equals("live")) { // a steady second ring says: I am watching the screen
+        if (mood.equals("live") && !says) { // a steady second ring says: I am watching the screen
             line.setStrokeWidth(3);
             c.drawCircle(38, 38, 28.5f, line);
+        }
+        if (says) {
+            fill.setColor(0xFF222222);
+            fill.setTypeface(Typeface.DEFAULT_BOLD);
+            fill.setTextAlign(Paint.Align.CENTER);
+            fill.setTextSize(22);
+            fill.setTextSize(22 * Math.min(1, 59 / fill.measureText(label)));
+            c.drawText(label, 38, 38 - (fill.ascent() + fill.descent()) / 2, fill);
+            if (moving) postInvalidateOnAnimation();
+            return;
         }
         c.save();
         if (mood.equals("happy") && t < 1) {
@@ -67,7 +88,7 @@ final class PawnView extends View {
             c.rotate(7 * (float) Math.sin(t * Math.PI * 5), 38, 60);
             moving = true;
         }
-        fill.setColor(0xFF1B1B1B);
+        fill.setColor(0xFF4A4A4A);
         c.drawPath(body, fill);
         c.drawRoundRect(28, 37.5f, 48, 42.5f, 2.5f, 2.5f, fill);
         c.drawCircle(38, 26.5f, 12.5f, fill);

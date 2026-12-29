@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
             main.setText("Open Accessibility settings");
             blocked.setVisibility(Build.VERSION.SDK_INT >= 33 ? View.VISIBLE : View.GONE);
         } else {
-            hint.setText(s.shown() ? "The pawn is on your screen. Tap it to follow a game, tap it again to stop. Hold it for a single answer." : "The pawn is put away.");
+            hint.setText(s.shown() ? "The pawn is on your screen. Tap it to follow a game: your move appears on the pawn, like g5\u2192f7. Tap again to stop. Hold it for details." : "The pawn is put away.");
             main.setText(s.shown() ? "Put the pawn away" : "Bring the pawn back");
             blocked.setVisibility(View.GONE);
         }

@@ -114,7 +114,7 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
     if (q && chance(q) > 0.88 && chance(q) > chance(top) - 0.08) { move = q.move; plain = q; }
   }
   const known = plain || main.lines.find((l) => l.move === move) || results.flatMap((r) => r?.lines || []).find((l) => l.move === move) || main.lines[0];
-  const others = main.lines.filter((l) => l.move !== move).map((l) => ({ ...describe(fen, l.move), score: scoreOf(l), chance: chance(l), rank: compare(chance(known) - chance(l)) }));
+  const others = main.lines.filter((l, i, all) => l.move !== move && all.findIndex((o) => o.move === l.move) === i).map((l) => ({ ...describe(fen, l.move), score: scoreOf(l), chance: chance(l), rank: compare(chance(known) - chance(l)) }));
   return {
     fen, uci: move, ...describe(fen, move), score: scoreOf(known), chance: chance(known), depth: main.depth,
     line: sanLine(fen, known.pv, 8), why: reason(fen, known), verdict: words(known),
