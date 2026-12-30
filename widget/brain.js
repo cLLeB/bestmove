@@ -9,7 +9,7 @@
 //   label(text) writes a move of a few letters on the pawn, '' shows its face
 import { Engine } from './core/uci.js';
 import { decide } from './core/verdict.js';
-import { toFen, placement } from './core/reader.js';
+import { toFen, placement, strange } from './core/reader.js';
 import { Chess } from './core/vendor/chess.js';
 import { follow, isStart, changed } from './core/track.js';
 
@@ -202,7 +202,8 @@ export class Brain {
         await this.#card({ kind: 'none', live: this.live, height: this.live ? 176 : 128 });
         return;
       }
-      this.#continue(reading);
+      const live = this.live;
+      this.#continue(await this.#sure(reading, () => this.live === live));
       await this.#answer(deeper);
       this.timing.total = Math.round(performance.now() - t);
     }, patient);
@@ -223,7 +224,39 @@ export class Brain {
     return null;
   }
 
+  // The first look at a board has no game to be checked against. If it looks
+  // odd, because something lies over the board for a moment, look again until it
+  // does not, or until the same is seen for a while. Better a second later than
+  // a wrong move.
+  async #sure(reading, on) {
+    const start = performance.now();
+    let since = start;
+    while (on() && strange(reading) && performance.now() - start < 2500 && !this.#link(reading)) {
+      await sleep(250);
+      const next = await soon(this.p.read(reading.box), 10000);
+      if (!next) break;
+      const same = String(next.grid) === String(reading.grid);
+      reading = next;
+      if (!same) since = performance.now();
+      else if (!next.problem && performance.now() - since > 900) break;
+    }
+    return reading;
+  }
+
+  // One more look while the engines think. Returns what is there now if that is
+  // something else.
+  async #differs(reading) {
+    try {
+      await sleep(250);
+      const next = await soon(this.p.read(reading.box), 10000);
+      return next && String(next.grid) !== String(reading.grid) ? next : null;
+    } catch { return null; } // the first look stands
+  }
+
   #continue(reading, link = this.#link(reading)) {
+    // Certain once a legal move followed from it, or the same was there for a second.
+    reading.since = link && !link.moves ? link.prev.since : performance.now();
+    reading.proven = !!link && (!!link.moves || performance.now() - reading.since > 1000);
     if (link) Object.assign(reading, { whiteBottom: link.up, fen: link.fen, turn: link.fen.split(' ')[1], problem: null });
     reading.byHand = !!link && !link.moves && !!link.prev.byHand;
     // Same position as before, but now the last move is marked: that is certain, the turn so far may have been a guess.
@@ -239,7 +272,7 @@ export class Brain {
     this.last = reading;
   }
 
-  async #answer(deeper = false) {
+  async #answer(deeper = false, looks = 0) {
     const reading = this.last;
     if (reading.problem) {
       this.p.mood('puzzled');
@@ -261,8 +294,14 @@ export class Brain {
       await this.#card({ kind: 'wait', played: reading.played?.at(-1) || null, live: true, both: false, height: 146 });
       return;
     }
-    const t = performance.now();
+    const t = performance.now(), live = this.live;
+    const check = reading.proven || looks > 2 ? null : this.#differs(reading);
     const r = await this.#decide(reading.fen, { deeper });
+    const other = await check;
+    if (other) {
+      this.#continue(await this.#sure(other, () => this.live === live));
+      return this.#answer(false, looks + 1);
+    }
     this.timing.think = Math.round(performance.now() - t);
     this.p.mood(this.live ? 'live' : 'happy');
     await this.#show(reading, r);
@@ -307,6 +346,7 @@ export class Brain {
         let now = await soon(this.p.peek(area), 4000);
         const due = held && performance.now() - held > this.patience;
         const calm = same(now);
+        if (calm && this.last && performance.now() - looked > 1000) this.last.proven = true; // it stays like that
         if (calm && !this.failed && !due && performance.now() - looked < pause()) continue;
         idle = calm ? idle + 1 : 0;
         // Wait for the piece to finish sliding. Where looking is slow, just give it a moment.
@@ -344,11 +384,16 @@ export class Brain {
                 link = this.#link(reading);
                 if (!on()) break;
               }
-              if (!link && before && !before.problem && !shifted && !blind && !this.failed && covered(before, reading) && performance.now() - (held ||= performance.now()) < this.patience) {
+              if (!link && before?.proven && !before.problem && !shifted && !blind && !this.failed && covered(before, reading) && performance.now() - (held ||= performance.now()) < this.patience) {
                 await this.p.restore(); // the last answer still stands
                 if (this.last.arrow) this.#dig(this.last);
               } else {
                 held = 0;
+                if (!link && !due) {
+                  reading = await this.#sure(reading, on);
+                  if (!on()) break;
+                  link = this.#link(reading);
+                }
                 this.#continue(reading, link);
                 await this.#answer();
               }

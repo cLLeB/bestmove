@@ -104,14 +104,15 @@ export async function decide(engines, fen, { movetime = 1000, lines = 3, onInfo 
   }
   if (signal?.off) return null;
   // Engines treat all winning moves alike and may delay an obvious promotion.
-  // Prefer the plain move when the main engine confirms the win is kept.
+  // Prefer the plain move when the main engine finds it about as good, or when
+  // it confirms that a clear win is kept.
   let plain = null;
   const top = main.lines.find((l) => l.move === move) || main.lines[0];
   const queens = legal.filter((m) => m.promotion === 'q').map((m) => m.from + m.to + 'q');
-  if (queens.length && engines[0].canRestrict && !queens.includes(move) && top && chance(top) > 0.9 && !(top.mate > 0 && top.mate <= 3)) {
+  if (queens.length && engines[0].canRestrict && !queens.includes(move) && top && chance(top) > 0.7 && !(top.mate > 0 && top.mate <= 3)) {
     const r = await engines[0].search({ fen, movetime: 250, multipv: queens.length, moves: queens }).catch(() => null);
     const q = r?.lines[0];
-    if (q && chance(q) > 0.88 && chance(q) > chance(top) - 0.08) { move = q.move; plain = q; }
+    if (q && (chance(q) > Math.max(0.7, chance(top) - 0.03) || chance(q) > Math.max(0.88, chance(top) - 0.08))) { move = q.move; plain = q; }
   }
   const known = plain || main.lines.find((l) => l.move === move) || results.flatMap((r) => r?.lines || []).find((l) => l.move === move) || main.lines[0];
   const others = main.lines.filter((l, i, all) => l.move !== move && all.findIndex((o) => o.move === l.move) === i).map((l) => ({ ...describe(fen, l.move), score: scoreOf(l), chance: chance(l), rank: compare(chance(known) - chance(l)) }));

@@ -173,6 +173,19 @@ export function tooMany(place) {
   return null;
 }
 
+// Does this reading deserve a second look? Unsure squares, an impossible
+// position, or pieces that are nearly always a mistake: a third rook, bishop or
+// knight, or more new pieces than there are pawns gone.
+export function strange(r) {
+  if (r.problem || r.doubtful.length) return true;
+  const n = Array(13).fill(0);
+  for (const c of r.grid) n[c]++;
+  return [0, 6].some((k) => {
+    const more = [2, 3, 4].map((c) => Math.max(0, n[c + k] - 2)), queens = Math.max(0, n[5 + k] - 1);
+    return more.some(Boolean) || queens > 8 - n[1 + k];
+  });
+}
+
 // Turns squares into a full position. `turn` is 'w', 'b' or null (= the player
 // at the bottom of the screen, whose move we are normally asked about).
 export function toFen(grid, whiteBottom, turn = null) {

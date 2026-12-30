@@ -118,6 +118,7 @@ while (brain.busy) await wait(20);
 {
   scr.marks = null; scr.up = true; scr.game = new Chess('6k1/1pqn1r1p/r2p2pB/PR1Pp3/4p3/7P/2PQ1PP1/R5K1 w - - 0 1');
   brain.last = brain.earlier = null; cards = []; await brain.act({ do: 'live' });
+  await wait(1800); assert.equal(brain.last.proven, true, 'a board that stays the same for a second is certain');
   const said = scr.label, keep = brain.patience; assert.ok(said); scr.cover = { v: 8, q: 60 }; const reads = log.filter((l) => l === 'read').length; await wait(2500);
   assert.ok(log.filter((l) => l === 'read').length > reads, 'the covered square was not even looked at');
   assert.ok(cards.every((c) => c.kind === 'move' && c.fen === cards[0].fen), 'answered for a covered board'); assert.equal(scr.label.slice(0, 2) + scr.label.slice(3), cards.at(-1).from + cards.at(-1).to);
