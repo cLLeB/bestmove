@@ -106,30 +106,42 @@ fn covers(w: &WebviewWindow, area: (i32, i32, i32)) -> bool {
 
 /// Photographs the monitor the bubble is on, without the widget in the way.
 /// `area` (x, y, size on that monitor) is where the board was: windows that do
-/// not cover it can stay. Layout: width, height (u32), then RGBA.
+/// not cover it can stay, and only that part is taken, with one square around it.
+/// Layout: width, height, left, top (u32), then RGBA.
 #[tauri::command]
 async fn capture(app: AppHandle, area: Option<[f64; 3]>) -> Result<Response, String> {
     let bubble = app.get_webview_window("bubble").ok_or("no bubble")?;
     let m = bubble.current_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
     let (pos, size) = (*m.position(), *m.size());
     let area = area.map(|[x, y, n]| (pos.x + x as i32, pos.y + y as i32, n as i32));
-    let mut back = Vec::new();
+    let (mut back, mut hidden) = (Vec::new(), false);
     for name in ["overlay", "card", "bubble"] {
         let Some(w) = app.get_webview_window(name) else { continue };
         if !w.is_visible().unwrap_or(false) || (name != "overlay" && area.is_some_and(|a| !covers(&w, a))) {
             continue;
         }
         conceal(&w);
+        hidden = true;
         if name == "bubble" || (name == "card" && area.is_some()) {
             back.push(w);
         }
     }
     let shot = tauri::async_runtime::spawn_blocking(move || {
-        std::thread::sleep(Duration::from_millis(50));
+        if hidden {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         unsafe {
             let _ = windows::Win32::Graphics::Dwm::DwmFlush();
         }
-        grab(pos.x, pos.y, size.width as i32, size.height as i32)
+        let (w, h) = (size.width as i32, size.height as i32);
+        let (l, t, r, b) = match area {
+            Some((x, y, n)) => {
+                let (x, y, m) = (x - pos.x, y - pos.y, n / 8 + 8);
+                ((x - m).clamp(0, w - 1), (y - m).clamp(0, h - 1), (x + n + m).clamp(1, w), (y + n + m).clamp(1, h))
+            }
+            None => (0, 0, w, h),
+        };
+        grab(pos.x, pos.y, l, t, r - l, b - t)
     })
     .await
     .map_err(|e| e.to_string());
@@ -201,20 +213,22 @@ fn header(w: i32, h: i32) -> windows::Win32::Graphics::Gdi::BITMAPINFO {
     info
 }
 
-fn grab(x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, String> {
+/// `w` by `h` pixels from (`left`, `top`) on the monitor that starts at (`x`, `y`).
+fn grab(x: i32, y: i32, left: i32, top: i32, w: i32, h: i32) -> Result<Vec<u8>, String> {
     use windows::Win32::Graphics::Gdi::*;
     unsafe {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, w, h);
         let old = SelectObject(dc, bmp.into());
-        let copied = BitBlt(dc, 0, 0, w, h, Some(screen), x, y, SRCCOPY);
+        let copied = BitBlt(dc, 0, 0, w, h, Some(screen), x + left, y + top, SRCCOPY);
         let mut info = header(w, h);
         let n = (w * h * 4) as usize;
-        let mut out = vec![0u8; 8 + n];
-        out[..4].copy_from_slice(&(w as u32).to_le_bytes());
-        out[4..8].copy_from_slice(&(h as u32).to_le_bytes());
-        let rows = GetDIBits(dc, bmp, 0, h as u32, Some(out[8..].as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+        let mut out = vec![0u8; 16 + n];
+        for (i, v) in [w, h, left, top].into_iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&(v as u32).to_le_bytes());
+        }
+        let rows = GetDIBits(dc, bmp, 0, h as u32, Some(out[16..].as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
         SelectObject(dc, old);
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(dc);
@@ -223,7 +237,7 @@ fn grab(x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, String> {
         if rows == 0 {
             return Err("the screen could not be read".into());
         }
-        for p in out[8..].chunks_exact_mut(4) {
+        for p in out[16..].chunks_exact_mut(4) {
             p.swap(0, 2);
             p[3] = 255;
         }
@@ -452,14 +466,23 @@ mod tests {
     fn photograph_and_thumbnail_agree() {
         let (w, h) = (960, 720);
         let t = std::time::Instant::now();
-        let full = grab(0, 0, w, h).unwrap();
+        let full = grab(0, 0, 0, 0, w, h).unwrap();
         let a = t.elapsed();
         let small = thumb(0, 0, w, h).unwrap();
         println!("photograph {a:?}, thumbnail {:?}", t.elapsed() - a);
-        assert_eq!(full.len(), 8 + (w * h * 4) as usize);
+        assert_eq!(full.len(), 16 + (w * h * 4) as usize);
         assert_eq!(small.len(), 64 * 64 * 3);
         assert_eq!((full[0] as i32 + full[1] as i32 * 256, full[4] as i32 + full[5] as i32 * 256), (w, h));
-        assert!(full[8..].chunks_exact(4).any(|p| p[0] != full[8] || p[1] != full[9] || p[2] != full[10]), "a blank picture");
+        assert!(full[16..].chunks_exact(4).any(|p| p[0] != full[16] || p[1] != full[17] || p[2] != full[18]), "a blank picture");
+        // A part of the screen shows the same as that part of the whole.
+        let (l, t, n) = (120, 80, 200);
+        let part = grab(0, 0, l, t, n, n).unwrap();
+        assert_eq!((part[8], part[12]), (l as u8, t as u8));
+        let differs = (0..(n * n) as usize).filter(|k| {
+            let at = 16 + ((t as usize + k / n as usize) * w as usize + l as usize + k % n as usize) * 4;
+            part[16 + k * 4..19 + k * 4] != full[at..at + 3]
+        });
+        assert!(differs.count() < (n * n / 20) as usize, "the part is not where it should be");
         let (cw, ch) = (w as usize / 64, h as usize / 64);
         let mut off = 0.0;
         for j in 0..64 {
@@ -468,7 +491,7 @@ mod tests {
                     let mut sum = 0u32;
                     for y in 0..ch {
                         for x in 0..cw {
-                            sum += full[8 + ((j * h as usize / 64 + y) * w as usize + i * cw + x) * 4 + c] as u32;
+                            sum += full[16 + ((j * h as usize / 64 + y) * w as usize + i * cw + x) * 4 + c] as u32;
                         }
                     }
                     off += (sum as f64 / (cw * ch) as f64 - small[(j * 64 + i) * 3 + c] as f64).abs();

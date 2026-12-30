@@ -243,13 +243,15 @@ const whole = (b, img) => { const t = b.size / 8 * 0.2; return b.x > -t && b.y >
 
 // Reads the most prominent real board in the picture, or null.
 // `near`: a board seen before; if it is still there it is used without a search.
-export function readImage(img, nets, { near = null, ...opts } = {}) {
+// `only`: the picture is just that part of the screen, so do not search it.
+export function readImage(img, nets, { near = null, only = false, ...opts } = {}) {
   const known = near && sameBoard(img, near);
   if (known) {
     // The board itself did not move, so neither did its orientation.
     const r = readBoard(img, known, nets, { whiteBottom: near.whiteBottom ?? null, ...opts });
     if (r.believable) return { ...r, thumb: thumbnail(img, r.box) };
   }
+  if (only) return null;
   for (const box of findBoards(img)) {
     if (!whole(box, img)) continue;
     const r = readBoard(img, box, nets, opts);

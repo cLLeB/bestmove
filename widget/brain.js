@@ -11,7 +11,7 @@ import { Engine } from './core/uci.js';
 import { decide } from './core/verdict.js';
 import { toFen, placement } from './core/reader.js';
 import { Chess } from './core/vendor/chess.js';
-import { follow, isStart, changed, underArrow } from './core/track.js';
+import { follow, isStart, changed } from './core/track.js';
 
 const IDLE = 5 * 60 * 1000; // engines are closed after this long, to free memory
 const DEEP = 3000; // live mode goes on thinking this long about a position when it is our turn
@@ -55,6 +55,9 @@ function covered(before, now) {
   const off = [...now.grid.keys()].filter((q) => now.grid[q] !== before.grid[q]);
   return off.length > 0 && !off.some((q) => before.doubtful.includes(q)) && (off.length === 1 || off.every((q) => now.doubtful.includes(q)));
 }
+
+// A picture that never arrives must not stop everything.
+const soon = (work, ms) => { let t; return Promise.race([work, new Promise((_, no) => { t = setTimeout(() => no(new Error('The screen could not be read in time.')), ms); })]).finally(() => clearTimeout(t)); };
 
 export class Brain {
   constructor(platform, { think = 500 } = {}) {
@@ -143,7 +146,6 @@ export class Brain {
       const r = await this.#decide(reading.fen, { signal });
       if (!r?.was || signal.off || !this.live || this.busy || this.last !== reading) return;
       await this.#show(reading, r);
-      this.redrawn = true; // the arrow moved: compare with the screen as it is now
     } catch { /* the answer already given stands */ }
   }
 
@@ -193,7 +195,7 @@ export class Brain {
     return this.#guard(async () => {
       const t = performance.now();
       this.ready().catch(() => {}); // warm up while the screen is read
-      const reading = await this.p.read(null);
+      const reading = await soon(this.p.read(null), 10000);
       this.timing.read = Math.round(performance.now() - t);
       if (!reading) {
         this.p.mood('puzzled');
@@ -281,34 +283,37 @@ export class Brain {
   async #watch() {
     const run = (this.run = {});
     const on = () => this.live && this.run === run;
-    let base = null, blind = false, stale = false, doubleChecked = false, held = 0;
-    // Remembers how the board looks with our arrow on it. If the screen changed
-    // since the photograph that was read, that shows on the squares without
-    // arrow, and the board is read once more.
-    const remember = async (reading, again) => {
-      const r = blind ? null : this.last;
-      base = await this.p.peek(r?.box || null);
-      stale = !!reading && !again && changed(reading.thumb, base, 16, this.line && r?.arrow && underArrow(...r.arrow, r.whiteBottom));
-      // No board: look once more, in case it came back at that very moment.
-      if (blind && !doubleChecked) stale = doubleChecked = true;
-      if (!blind) doubleChecked = false;
+    // `seen` is a small picture of the board that is always OLDER than the
+    // photograph read last, `photo` the same cut from that photograph. The
+    // board counts as unchanged only if it still looks like one of them, so a
+    // move made while we were reading or thinking cannot slip through.
+    let seen = null, photo = this.last?.thumb, blind = !this.last, held = 0;
+    let looked = performance.now(), idle = 0;
+    const same = (now) => {
+      if (seen && !changed(seen, now)) return true;
+      if (blind || !photo || changed(photo, now)) return false;
+      seen = now;
+      return true;
     };
+    // While the pawn has no move to show it looks properly now and then even if
+    // nothing seems to happen, less often the longer that lasts.
+    const pause = () => (this.shown?.kind === 'move' && !this.last?.problem ? Infinity : Math.min(blind ? 15000 : 5000, (blind ? 4000 : 1200) * 1.2 ** idle));
     while (on()) {
-      await sleep(stale ? 20 : blind ? this.p.pace.poll * 3 : this.p.pace.poll);
+      await sleep(blind ? this.p.pace.poll * 2 : this.p.pace.poll);
       if (!on()) break;
-      if (this.busy) { base = null; continue; }
-      if (this.redrawn) { this.redrawn = false; base = null; }
+      if (this.busy) { seen = null; continue; }
       try {
-        if (!base) { blind = !this.last; await remember(this.last); continue; }
         const area = blind ? null : this.last.box;
-        let now = await this.p.peek(area);
+        let now = await soon(this.p.peek(area), 4000);
         const due = held && performance.now() - held > this.patience;
-        if (!stale && !this.failed && !due && !changed(base, now)) continue;
+        const calm = same(now);
+        if (calm && !this.failed && !due && performance.now() - looked < pause()) continue;
+        idle = calm ? idle + 1 : 0;
         // Wait for the piece to finish sliding. Where looking is slow, just give it a moment.
         if (this.p.pace.direct) await sleep(this.p.pace.settle);
         else for (let i = 0; i < 6; i++) {
           await sleep(this.p.pace.settle);
-          const next = await this.p.peek(area);
+          const next = await soon(this.p.peek(area), 4000);
           const still = !changed(now, next, 4);
           now = next;
           if (still) break;
@@ -318,8 +323,9 @@ export class Brain {
         this.#stopDigging();
         try {
           const t = performance.now();
+          seen = now;
           const before = this.last;
-          let reading = await this.p.read(area), link = null, news = false;
+          let reading = await soon(this.p.read(area), 10000), link = null;
           this.timing.read = Math.round(performance.now() - t);
           if (!on()) break;
           if (!reading) {
@@ -330,18 +336,16 @@ export class Brain {
             const b = before?.box, shifted = !b || Math.hypot(b.x - reading.box.x, b.y - reading.box.y) > 3 || Math.abs(b.size - reading.box.size) > 3;
             if (!moved) held = 0;
             if (moved || shifted || blind || this.failed) {
-              news = true;
               link = this.#link(reading);
               if (!link && before && !due) {
                 // No legal way here: probably a piece caught in mid-air. Look again before believing it.
                 await sleep(this.p.pace.settle * 2);
-                reading = (await this.p.read(reading.box)) || reading;
+                reading = (await soon(this.p.read(reading.box), 10000)) || reading;
                 link = this.#link(reading);
                 if (!on()) break;
               }
-              if (!link && before && !shifted && !blind && !this.failed && covered(before, reading) && performance.now() - (held ||= performance.now()) < this.patience) {
-                news = false; // the last answer still stands
-                await this.p.restore();
+              if (!link && before && !before.problem && !shifted && !blind && !this.failed && covered(before, reading) && performance.now() - (held ||= performance.now()) < this.patience) {
+                await this.p.restore(); // the last answer still stands
                 if (this.last.arrow) this.#dig(this.last);
               } else {
                 held = 0;
@@ -354,16 +358,16 @@ export class Brain {
               if (this.last.arrow) this.#dig(this.last);
             }
             blind = false;
+            photo = reading.thumb;
             this.timing.total = Math.round(performance.now() - t);
           }
           this.failed = false;
-          await sleep(50); // let our own windows settle
-          await remember(reading, stale && !news); // a second look that found nothing new is enough
+          looked = performance.now();
         } finally { this.busy = false; }
       } catch (e) {
         this.failed = true;
         await sleep(1000);
-        base = null; stale = false;
+        seen = null;
       }
     }
   }

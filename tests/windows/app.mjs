@@ -41,16 +41,19 @@ const setup = await bubble.ev(`
   const m = await inv('plugin:window|current_monitor', { label: 'bubble' }).catch(() => null) || { size: { width: screen.width * devicePixelRatio, height: screen.height * devicePixelRatio } };
   const s = window.scr = { W: Math.round(m.size.width), H: Math.round(m.size.height), x: 200, y: 150, grid: null, real: [] };
   const sheet = Uint8Array.from(atob('${sheet}'), (c) => c.charCodeAt(0));
-  s.paint = () => {
-    const d = new Uint8Array(8 + s.W * s.H * 4).fill(40); new DataView(d.buffer).setUint32(0, s.W, true); new DataView(d.buffer).setUint32(4, s.H, true);
+  s.paint = (part) => { // part: like the app, only the board and one square around it
+    const d = new Uint8Array(16 + s.W * s.H * 4).fill(40), head = (b, ...v) => v.forEach((x, i) => new DataView(b).setUint32(i * 4, x, true)); head(d.buffer, s.W, s.H, 0, 0);
     if (s.grid) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
       const col = (r + c) & 1 ? [118, 150, 86] : [238, 238, 210], v = s.grid[r * 8 + c];
       for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) {
-        const p = 8 + ((s.y + r * Q + j) * s.W + s.x + c * Q + i) * 4, k = v ? ((v - 1) * Q * Q + j * Q + i) * 4 : 0, a = v ? sheet[k + 3] / 255 : 0;
+        const p = 16 + ((s.y + r * Q + j) * s.W + s.x + c * Q + i) * 4, k = v ? ((v - 1) * Q * Q + j * Q + i) * 4 : 0, a = v ? sheet[k + 3] / 255 : 0;
         for (let q = 0; q < 3; q++) d[p + q] = col[q] * (1 - a) + (v ? sheet[k + q] * a : 0); d[p + 3] = 255;
       }
     }
-    return d.buffer;
+    if (!part) return d.buffer;
+    const [x, y, n] = part, m = (n >> 3) + 8, l = Math.max(0, x - m), t = Math.max(0, y - m), w = Math.min(s.W, x + n + m) - l, h = Math.min(s.H, y + n + m) - t, o = new Uint8Array(16 + w * h * 4);
+    head(o.buffer, w, h, l, t); for (let j = 0; j < h; j++) o.set(d.subarray(16 + ((t + j) * s.W + l) * 4, 16 + ((t + j) * s.W + l + w) * 4), 16 + j * w * 4);
+    return o.buffer;
   };
   // Windows cannot photograph a hidden desktop, so the real call is made (it
   // hides and shows the windows as usual), and its failure is replaced by a picture.
@@ -58,15 +61,15 @@ const setup = await bubble.ev(`
   const worker = new Worker('./reader-worker.js', { type: 'module' }), jobs = new Map(); let n = 0;
   worker.onmessage = ({ data }) => { jobs.get(data.id)(data); jobs.delete(data.id); };
   brain.p.read = async (box) => {
-    await timed('capture', { area: box ? [box.x, box.y, box.size].map(Math.round) : null });
-    const buffer = s.paint(), id = ++n;
+    const area = box ? [box.x, box.y, box.size].map(Math.round) : null; await timed('capture', { area });
+    const buffer = s.paint(area), id = ++n;
     const d = await new Promise((r) => { jobs.set(id, r); worker.postMessage({ id, buffer, near: box && { x: box.x, y: box.y, size: box.size } }, [buffer]); });
     if (d.error) throw new Error(d.error);
-    return d.reading;
+    return d.reading || (box ? brain.p.read(null) : null);
   };
   brain.p.peek = async (box) => {
     await timed('peek', { area: box ? [box.x, box.y, box.size].map(Math.round) : null });
-    const px = new Uint8Array(s.paint(), 8), out = new Uint8Array(12288), x = box?.x || 0, y = box?.y || 0, w = box?.size || s.W, h = box?.size || s.H;
+    const px = new Uint8Array(s.paint(), 16), out = new Uint8Array(12288), x = box?.x || 0, y = box?.y || 0, w = box?.size || s.W, h = box?.size || s.H;
     for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++) for (let q = 0; q < 3; q++) out[k++] = px[(Math.floor(y + (j + .5) * h / 64) * s.W + Math.floor(x + (i + .5) * w / 64)) * 4 + q];
     return out;
   };
@@ -142,6 +145,16 @@ for (const [mine, reply] of [['Nxf7', 'Qe7'], ['Nxh8', 'Ng4'], ['Rf1', 'Qf6']]) 
   times.push(await until(async () => (await kind()) === 'move' && (await says()) && (await last()).fen.split(' ')[0] === g.fen().split(' ')[0], `answer to ${reply}`));
 }
 console.log('live, from the move on screen to the new answer, ms:', times.join(', '));
+// Replies that come while the pawn is still busy with my move: it must never get stuck on its face.
+{
+  const quick = [], b = new Chess(); await show(b); await until(async () => (await kind()) === 'move' && (await last()).fen.split(' ')[0] === b.fen().split(' ')[0], 'a new game');
+  for (let k = 0; k < 12; k++) {
+    const any = () => { const l = b.moves().filter((m) => !/[+#=]/.test(m)); return l[(k * 7 + 3) % l.length]; };
+    b.move(any()); await show(b); await sleep(k * 90); b.move(any()); await show(b);
+    quick.push(await until(async () => (await kind()) === 'move' && (await says()) && (await last()).fen.split(' ')[0] === b.fen().split(' ')[0], `answer ${k * 90} ms after my move`, 6000));
+  }
+  console.log('quick replies, ms:', quick.join(', ')); await show(g); await until(async () => (await kind()) === 'move' && (await last()).fen.split(' ')[0] === g.fen().split(' ')[0], 'back to the game');
+}
 await bubble.ev('scr.grid = null'); await until(async () => (await kind()) === 'lost', 'board gone');
 await show(g); await until(async () => (await kind()) === 'move' && !!(await says()), 'board back'); assert.equal((await place(card)).visible, false);
 await bubble.ev("await brain.act({ do: 'line' })"); await until(async () => !(await place(overlay)).visible, 'the line switched off'); assert.equal(await bubble.ev("return localStorage.getItem('line')"), 'off'); await bubble.ev("await brain.act({ do: 'line' })"); await until(async () => (await place(overlay)).visible, 'the line switched on');

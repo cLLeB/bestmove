@@ -14,19 +14,22 @@ worker.onmessage = ({ data }) => { pending.get(data.id)?.(data); pending.delete(
 worker.onerror = (e) => { for (const f of pending.values()) f({ error: e.message || 'The reader stopped.' }); pending.clear(); };
 
 const area = (b) => (b ? [Math.round(b.x), Math.round(b.y), Math.round(b.size)] : null);
+async function look(box) {
+  const buffer = await invoke('capture', { area: area(box) });
+  return new Promise((resolve, reject) => {
+    const id = ++ticket;
+    pending.set(id, (d) => (d.error ? reject(new Error(d.error)) : resolve(d.reading)));
+    worker.postMessage({ id, buffer, near: box && { x: box.x, y: box.y, size: box.size } }, [buffer]);
+  });
+}
 const brain = new Brain({
   cores: navigator.hardwareConcurrency || 4,
   pace: { poll: 250, settle: 110 },
   peek: (box) => invoke('peek', { area: area(box) }).then((b) => new Uint8Array(b)),
   restore: () => invoke('restore'),
-  async read(box) {
-    const buffer = await invoke('capture', { area: area(box) });
-    return new Promise((resolve, reject) => {
-      const id = ++ticket;
-      pending.set(id, (d) => (d.error ? reject(new Error(d.error)) : resolve(d.reading)));
-      worker.postMessage({ id, buffer, near: box && { x: box.x, y: box.y, size: box.size } }, [buffer]);
-    });
-  },
+  // Where the board was: a photograph of just that part is enough, and quick.
+  // Not there any more: the whole screen is searched.
+  read: async (box) => (box && await look(box)) || look(null),
   async open(name) {
     let cb = () => {};
     const off = await listen(`engine-${name}`, (e) => cb(e.payload));

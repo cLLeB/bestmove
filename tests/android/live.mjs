@@ -26,6 +26,13 @@ for (const [mine, reply] of [['e4', 'e5'], ['Nf3', 'Nc6'], ['Bc4', 'Bc5'], ['O-O
 }
 console.log('own moves noticed, ms:', own.join(', ')); console.log('their move to my new arrow, ms:', times.join(', '));
 const n = await ev('return cards.length'); await sleep(2500); assert.equal(await ev('return cards.length'), n, 'a still board must not be answered again');
+// The other side answers while the pawn is still busy with my move: it must never get stuck.
+const quick = [];
+for (const [k, [mine, reply]] of [['Re1', 'd6'], ['c3', 'a6'], ['h3', 'h6'], ['a4', 'Ba7'], ['Nbd2', 'Re8'], ['b4', 'Be6']].entries()) {
+  show(g, g.move(mine)); await sleep(k * 250); show(g, g.move(reply));
+  quick.push(await until(`const c = cards.at(-1); return c.kind === 'move' && c.fen.split(' ')[0] === '${g.fen().split(' ')[0]}'`, `answer to the quick ${reply}`));
+}
+console.log('quick replies to my new move, ms:', quick.join(', '));
 const cost = await ev('return cost'); for (const k of ['read', 'peek']) { const l = cost.filter((c) => c[0] === k).map((c) => c[1]).sort((x, y) => x - y); console.log(k, 'median', l[l.length >> 1], 'ms, slowest', l.at(-1), 'ms, of', l.length); }
 a('shell', 'input', 'keyevent', 'KEYCODE_SLEEP'); await until('return !brain.live', 'live mode must stop when the screen goes off', 8000);
 a('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'); a('shell', 'wm', 'dismiss-keyguard');
