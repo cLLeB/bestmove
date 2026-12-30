@@ -14,7 +14,7 @@ final class ArrowView extends View {
 
     ArrowView(Context c) {
         super(c);
-        setAlpha(.38f);
+        setAlpha(.18f);
         p.setColor(INK);
         p.setStrokeCap(Paint.Cap.ROUND);
     }

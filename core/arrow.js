@@ -23,5 +23,5 @@ export function hint(box, from, to, whiteBottom) {
   const ax = a.x + s / 2, ay = a.y + s / 2, bx = b.x + s / 2, by = b.y + s / 2;
   const L = Math.hypot(bx - ax, by - ay), at = (d) => [(ax + (bx - ax) * d / L).toFixed(1), (ay + (by - ay) * d / L).toFixed(1)];
   const [x1, y1] = at(s * 0.3), [x2, y2] = at(L - s * 0.08);
-  return `<g opacity=".38"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#1b1b1b" stroke-width="${(s * 0.035).toFixed(1)}" stroke-linecap="round"/><circle cx="${x2}" cy="${y2}" r="${(s * 0.075).toFixed(1)}" fill="#1b1b1b"/></g>`;
+  return `<g opacity=".18"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#1b1b1b" stroke-width="${(s * 0.035).toFixed(1)}" stroke-linecap="round"/><circle cx="${x2}" cy="${y2}" r="${(s * 0.075).toFixed(1)}" fill="#1b1b1b"/></g>`;
 }

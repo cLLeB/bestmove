@@ -98,7 +98,7 @@ assert.equal((await last()).fen.split(' ')[0], g.fen().split(' ')[0]);
 const pos = { bubble: await place(bubble), card: await place(card), overlay: await place(overlay) };
 console.log(JSON.stringify(pos), 'real capture calls:', JSON.stringify(await bubble.ev('return scr.real.slice(-3)')));
 assert.ok(pos.bubble.visible && pos.card.visible && pos.overlay.visible);
-assert.deepEqual([pos.bubble.w, pos.bubble.h], [56, 56].map((v) => Math.round(v * setup.dpr)), 'the pawn window has the wrong size');
+assert.deepEqual([pos.bubble.w, pos.bubble.h], [40, 40].map((v) => Math.round(v * setup.dpr)), 'the pawn window has the wrong size');
 assert.ok(pos.bubble.x >= 0 && pos.bubble.x + pos.bubble.w <= setup.W, 'the pawn hangs over the edge');
 assert.deepEqual([pos.overlay.w, pos.overlay.h], [setup.W, setup.H]);
 assert.ok(pos.card.x >= 0 && pos.card.x + pos.card.w <= setup.W && (pos.card.x + pos.card.w <= pos.bubble.x || pos.card.x >= pos.bubble.x + pos.bubble.w), 'card must not cover the pawn');
